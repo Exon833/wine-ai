@@ -9669,6 +9669,29 @@ void __thiscall basic_istream_char_swap(basic_istream_char *this, basic_istream_
     this->count ^= r->count;
 }
 
+/* ??0?$basic_istream@DU?$char_traits@D@std@@@std@@IAE@$$QAV01@@Z */
+/* ??0?$basic_istream@DU?$char_traits@D@std@@@std@@IEAA@$$QEAV01@@Z */
+DEFINE_THISCALL_WRAPPER(basic_istream_char_ctor_move, 12)
+basic_istream_char* __thiscall basic_istream_char_ctor_move(basic_istream_char *this,
+        basic_istream_char *r, bool virt_init)
+{
+    TRACE("(%p %p %d)\n", this, r, virt_init);
+
+    /* swap leaves the stream buffers in place, so r keeps its rdbuf and this gets none */
+    basic_istream_char_ctor_init(this, NULL, FALSE, FALSE, virt_init);
+    basic_istream_char_swap(this, r);
+    return this;
+}
+
+/* ??4?$basic_istream@DU?$char_traits@D@std@@@std@@IAEAAV01@$$QAV01@@Z */
+/* ??4?$basic_istream@DU?$char_traits@D@std@@@std@@IEAAAEAV01@$$QEAV01@@Z */
+DEFINE_THISCALL_WRAPPER(basic_istream_char_assign_move, 8)
+basic_istream_char* __thiscall basic_istream_char_assign_move(basic_istream_char *this, basic_istream_char *r)
+{
+    basic_istream_char_swap(this, r);
+    return this;
+}
+
 /* Caution: basic_istream uses virtual inheritance. */
 static inline basic_ios_wchar* basic_istream_wchar_get_basic_ios(basic_istream_wchar *this)
 {
