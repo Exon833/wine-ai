@@ -451,10 +451,21 @@ static void X11DRV_client_surface_present( struct client_surface *client, HDC hd
                     data->rects.client.top - data->rects.visible.top );
         release_win_data( data );
     }
+    else if (get_dc_drawable( hdc, &rect ) == window)
+    {
+        /* toplevel of another process: the window DC knows where our client area is in its X window */
+        OffsetRect( &rect_dst, rect.left - rect_dst.left, rect.top - rect_dst.top );
+    }
 
     if (get_dc_drawable( surface->hdc_dst, &rect ) != window || !EqualRect( &rect, &rect_dst ))
         set_dc_drawable( surface->hdc_dst, window, &rect_dst, IncludeInferiors );
     if (region) NtGdiExtSelectClipRgn( surface->hdc_dst, region, RGN_COPY );
+    if (TRACE_ON(x11drv))
+    {
+        int type = region ? NtGdiGetRgnBox( region, &rect ) : -1;
+        TRACE( "hwnd %p toplevel %p window %lx dst %s clip %s type %d\n", hwnd, toplevel, window,
+               wine_dbgstr_rect( &rect_dst ), region ? wine_dbgstr_rect( &rect ) : "none", type );
+    }
 
     NtGdiStretchBlt( surface->hdc_dst, 0, 0, rect_dst.right - rect_dst.left, rect_dst.bottom - rect_dst.top,
                      surface->hdc_src, 0, 0, surface->rect.right, surface->rect.bottom, SRCCOPY, 0 );
