@@ -2102,10 +2102,30 @@ static void calc_menu_item_size( HDC hdc, struct menu_item *item, HWND owner, IN
 
         if (menu_bar)
         {
+            /* WM_UAHMEASUREMENUITEM data, layout as observed on Windows 11 x64 */
+            struct
+            {
+                MEASUREITEMSTRUCT mis;
+                struct { HMENU menu; HDC hdc; DWORD flags; } um;
+                int position;
+                DWORD metrics[24];
+            } uah = {{ ODT_MENU }};
+
             txt_height = DrawTextW( hdc, item->text, -1, &rc, DT_SINGLELINE | DT_CALCRECT );
             item->rect.right  += rc.right - rc.left;
-            item_height = max( max( item_height, txt_height ),
-                               get_system_metrics( SM_CYMENU ) - 1 );
+            item_height = max( item_height, txt_height );
+            /* shortcut: lparam is not converted for 32-bit (WoW64) apps; add a wow64win thunk if one needs it */
+            if (owner && is_current_thread_window( owner ) && !NtCurrentTeb()->WowTebOffset)
+            {
+                uah.mis.itemID = item->wID;
+                uah.mis.itemHeight = item_height;
+                uah.um.menu = menu->handle;
+                uah.um.hdc = hdc;
+                uah.position = item - menu->items;
+                send_message( owner, WM_UAHMEASUREMENUITEM, 0, (LPARAM)&uah );
+                item_height = uah.mis.itemHeight;
+            }
+            else item_height = max( item_height, get_system_metrics( SM_CYMENU ) - 1 );
             item->rect.right +=  2 * menucharsize.cx;
         }
         else

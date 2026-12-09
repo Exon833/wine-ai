@@ -209,6 +209,41 @@ static void register_menu_check_class(void)
     atomMenuCheckClass = RegisterClassA(&wc);
 }
 
+static UINT uah_height;
+
+static LRESULT WINAPI uah_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
+{
+    LRESULT ret = DefWindowProcA(hwnd, msg, wparam, lparam);
+    if (msg == 0x94 /* WM_UAHMEASUREMENUITEM */ && uah_height && ((MEASUREITEMSTRUCT *)lparam)->CtlType == ODT_MENU)
+        ((MEASUREITEMSTRUCT *)lparam)->itemHeight = uah_height;
+    return ret;
+}
+
+/* the menu bar takes the item height a window returns from the undocumented message 0x94 */
+static void test_menu_bar_measure(void)
+{
+    WNDCLASSA wc = {0, uah_wnd_proc, 0, 0, NULL, NULL, NULL, NULL, NULL, "uah_test"};
+    MENUBARINFO mbi = {sizeof(mbi)};
+    UINT heights[2], i;
+    HWND hwnd;
+
+    RegisterClassA(&wc);
+    for (i = 0; i < 2; i++)
+    {
+        HMENU menu = CreateMenu();
+        AppendMenuA(menu, MF_STRING, 1, "&File");
+        uah_height = i ? 40 : 0;
+        hwnd = CreateWindowA("uah_test", NULL, WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 300, 300, NULL, menu, NULL, NULL);
+        ok(GetMenuBarInfo(hwnd, OBJID_MENU, 0, &mbi), "GetMenuBarInfo failed %lu\n", GetLastError());
+        heights[i] = mbi.rcBar.bottom - mbi.rcBar.top;
+        DestroyWindow(hwnd);
+    }
+    ok(heights[0] >= GetSystemMetrics(SM_CYMENU) - 1, "default height %u\n", heights[0]);
+    todo_wine_if(sizeof(void *) == 4) /* not sent to WoW64 apps yet */
+    ok(heights[1] >= 40, "measured height %u\n", heights[1]);
+    UnregisterClassA("uah_test", NULL);
+}
+
 static void test_getmenubarinfo(void)
 {
     BOOL ret;
@@ -4247,6 +4282,7 @@ START_TEST(menu)
     test_subpopup_locked_by_menu();
     test_menu_ownerdraw();
     test_getmenubarinfo();
+    test_menu_bar_measure();
     test_GetMenuItemRect();
     test_menu_bmp_and_string();
     test_menu_getmenuinfo();

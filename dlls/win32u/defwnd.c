@@ -2436,6 +2436,14 @@ LRESULT default_window_proc( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam, 
         handle_nc_calc_size( hwnd, wparam, (RECT *)lparam );
         break;
 
+    case WM_UAHMEASUREMENUITEM:
+        if (lparam)
+        {
+            MEASUREITEMSTRUCT *mis = (MEASUREITEMSTRUCT *)lparam;
+            mis->itemHeight = max( mis->itemHeight, get_system_metrics( SM_CYMENU ) - 1 );
+        }
+        break;
+
     case WM_NCHITTEST:
         {
             POINT pt;
