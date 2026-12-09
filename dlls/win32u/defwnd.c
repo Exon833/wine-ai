@@ -1802,9 +1802,6 @@ static void nc_paint( HWND hwnd, HRGN clip )
     if (ex_style & WS_EX_CLIENTEDGE)
         draw_rect_edge( hdc, &rect, EDGE_SUNKEN, BF_RECT | BF_ADJUST, 1 );
 
-    /* Draw the scroll-bars */
-    draw_nc_scrollbar( hwnd, hdc, style & WS_HSCROLL, style & WS_VSCROLL );
-
     /* Draw the "size-box" */
     if ((style & WS_VSCROLL) && (style & WS_HSCROLL))
     {
@@ -1816,6 +1813,9 @@ static void nc_paint( HWND hwnd, HRGN clip )
         r.top  = r.bottom - get_system_metrics( SM_CYHSCROLL ) + 1;
         fill_rect( hdc, &r, get_sys_color_brush( COLOR_BTNFACE ) );
     }
+
+    /* Draw the scroll-bars, after the size-box so that themes can paint over it */
+    draw_nc_scrollbar( hwnd, hdc, style & WS_HSCROLL, style & WS_VSCROLL );
 
     NtUserReleaseDC( hwnd, hdc );
 }
