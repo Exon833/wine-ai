@@ -52,6 +52,9 @@ static HRESULT (WINAPI *pGetThemeIntList)(HTHEME, int, int, int, INTLIST *);
 static HRESULT (WINAPI *pGetThemeTransitionDuration)(HTHEME, int, int, int, int, DWORD *);
 static BOOLEAN (WINAPI *pShouldSystemUseDarkMode)(void);
 static BOOLEAN (WINAPI *pShouldAppsUseDarkMode)(void);
+static BOOLEAN (WINAPI *pAllowDarkModeForWindow)(HWND, BOOLEAN);
+static int (WINAPI *pSetPreferredAppMode)(int);
+static BOOLEAN (WINAPI *pIsDarkModeAllowedForWindow)(HWND);
 
 static LONG (WINAPI *pDisplayConfigGetDeviceInfo)(DISPLAYCONFIG_DEVICE_INFO_HEADER *);
 static LONG (WINAPI *pDisplayConfigSetDeviceInfo)(DISPLAYCONFIG_DEVICE_INFO_HEADER *);
@@ -82,6 +85,9 @@ static void init_funcs(void)
     pCloseThemeFile = (void *)GetProcAddress(uxtheme, MAKEINTRESOURCEA(3));
     pShouldSystemUseDarkMode = (void *)GetProcAddress(uxtheme, MAKEINTRESOURCEA(138));
     pShouldAppsUseDarkMode = (void *)GetProcAddress(uxtheme, MAKEINTRESOURCEA(132));
+    pAllowDarkModeForWindow = (void *)GetProcAddress(uxtheme, MAKEINTRESOURCEA(133));
+    pSetPreferredAppMode = (void *)GetProcAddress(uxtheme, MAKEINTRESOURCEA(135));
+    pIsDarkModeAllowedForWindow = (void *)GetProcAddress(uxtheme, MAKEINTRESOURCEA(137));
 
 #define GET_PROC(module, func)                       \
     p##func = (void *)GetProcAddress(module, #func); \
@@ -2765,6 +2771,34 @@ static void test_ShouldAppsUseDarkMode(void)
     ok(result == !light_theme, "Expected value %d, got %d\n", !light_theme, result);
 }
 
+static void test_dark_mode_state(void)
+{
+    BOOLEAN ret;
+    HWND hwnd;
+    int mode;
+
+    if (!pSetPreferredAppMode || !pAllowDarkModeForWindow || !pIsDarkModeAllowedForWindow)
+    {
+        win_skip("Dark mode ordinals are unavailable.\n");
+        return;
+    }
+
+    mode = pSetPreferredAppMode(1);
+    ok(mode == 0, "Got previous mode %d.\n", mode);
+    mode = pSetPreferredAppMode(0);
+    ok(mode == 1, "Got previous mode %d.\n", mode);
+
+    hwnd = CreateWindowA("static", "", WS_POPUP, 0, 0, 10, 10, 0, 0, 0, NULL);
+    ok(!pIsDarkModeAllowedForWindow(hwnd), "Expected dark mode not allowed.\n");
+    ret = pAllowDarkModeForWindow(hwnd, TRUE);
+    ok(ret, "AllowDarkModeForWindow failed.\n");
+    ok(pIsDarkModeAllowedForWindow(hwnd), "Expected dark mode allowed.\n");
+    ret = pAllowDarkModeForWindow(hwnd, FALSE);
+    ok(ret, "AllowDarkModeForWindow failed.\n");
+    ok(!pIsDarkModeAllowedForWindow(hwnd), "Expected dark mode not allowed.\n");
+    DestroyWindow(hwnd);
+}
+
 static void test_DrawThemeEdge(void)
 {
     HTHEME htheme;
@@ -2870,6 +2904,7 @@ START_TEST(system)
     test_theme(FALSE);
     test_ShouldSystemUseDarkMode();
     test_ShouldAppsUseDarkMode();
+    test_dark_mode_state();
     test_DrawThemeEdge();
     test_DrawThemeTextEx();
 

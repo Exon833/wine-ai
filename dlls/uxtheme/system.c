@@ -1259,7 +1259,7 @@ BOOL WINAPI ThemeHooksRemove(void)
  */
 void WINAPI RefreshImmersiveColorPolicyState(void)
 {
-    FIXME("stub\n");
+    TRACE("\n");
 }
 
 /**********************************************************************
@@ -1302,18 +1302,21 @@ BOOLEAN WINAPI ShouldAppsUseDarkMode(void)
  */
 BOOLEAN WINAPI AllowDarkModeForWindow(HWND hwnd, BOOLEAN allow)
 {
-    FIXME("%p %d: stub\n", hwnd, allow);
-    return FALSE;
+    TRACE("%p %d\n", hwnd, allow);
+    return SetPropW(hwnd, L"__wine_uxtheme_allow_dark_mode", (HANDLE)(ULONG_PTR)allow);
 }
 
 /**********************************************************************
  *      SetPreferredAppMode                             (UXTHEME.135)
  *
  */
+static LONG preferred_app_mode; /* 0 default, 1 allow dark, 2 force dark, 3 force light */
+
 int WINAPI SetPreferredAppMode(int app_mode)
 {
-    FIXME("%d: stub\n", app_mode);
-    return 0;
+    TRACE("%d\n", app_mode);
+    if (app_mode < 0 || app_mode > 3) return preferred_app_mode;
+    return InterlockedExchange(&preferred_app_mode, app_mode);
 }
 
 /**********************************************************************
@@ -1322,7 +1325,7 @@ int WINAPI SetPreferredAppMode(int app_mode)
  */
 void WINAPI FlushMenuThemes(void)
 {
-    FIXME("stub\n");
+    TRACE("\n");
 }
 
 /**********************************************************************
@@ -1331,6 +1334,18 @@ void WINAPI FlushMenuThemes(void)
  */
 BOOLEAN WINAPI IsDarkModeAllowedForWindow(HWND hwnd)
 {
-    FIXME("%p: stub\n", hwnd);
-    return FALSE;
+    BOOLEAN ret = !!GetPropW(hwnd, L"__wine_uxtheme_allow_dark_mode");
+
+    TRACE("%p: %d\n", hwnd, ret);
+    return ret;
+}
+
+/**********************************************************************
+ *      IsDarkModeAllowedForApp                         (UXTHEME.139)
+ *
+ */
+BOOLEAN WINAPI IsDarkModeAllowedForApp(void)
+{
+    TRACE("mode %ld\n", preferred_app_mode);
+    return preferred_app_mode == 1 || preferred_app_mode == 2;
 }
