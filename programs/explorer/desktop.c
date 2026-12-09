@@ -673,6 +673,29 @@ static LRESULT CALLBACK clipboard_wndproc( HWND hwnd, UINT msg, WPARAM wp, LPARA
 
 
 /**************************************************************************
+ *		theme_thread
+ *
+ * Tell all windows when the light/dark app or system theme changes
+ */
+static DWORD WINAPI theme_thread( void *arg )
+{
+    HKEY key;
+
+    if (RegCreateKeyExW( HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                         0, NULL, 0, KEY_NOTIFY, NULL, &key, NULL ))
+        return 0;
+    while (!RegNotifyChangeKeyValue( key, FALSE, REG_NOTIFY_CHANGE_LAST_SET, NULL, FALSE ))
+    {
+        TRACE( "broadcasting ImmersiveColorSet\n" );
+        SendMessageTimeoutW( HWND_BROADCAST, WM_SETTINGCHANGE, 0, (LPARAM)L"ImmersiveColorSet",
+                             SMTO_ABORTIFHUNG, 2000, NULL );
+    }
+    RegCloseKey( key );
+    return 0;
+}
+
+
+/**************************************************************************
  *		clipboard_thread
  *
  * Thread running inside the desktop process to manage the clipboard
@@ -1285,6 +1308,7 @@ void manage_desktop( WCHAR *arg )
                       SWP_SHOWWINDOW );
         thread = CreateThread( NULL, 0, clipboard_thread, NULL, 0, &id );
         if (thread) CloseHandle( thread );
+        if ((thread = CreateThread( NULL, 0, theme_thread, NULL, 0, &id ))) CloseHandle( thread );
         SystemParametersInfoW( SPI_SETDESKWALLPAPER, 0, NULL, FALSE );
         ClipCursor( NULL );
         initialize_display_settings( width, height );
