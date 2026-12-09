@@ -564,6 +564,29 @@ static DWORD WINAPI run_loop_thread( void *arg )
     return MOUNTMGR_CALL( run_loop, &params );
 }
 
+/* mirror the host light/dark preference into the registry, leaving it alone when there is none */
+static DWORD WINAPI color_scheme_thread( void *arg )
+{
+    static const WCHAR *names[] = { L"AppsUseLightTheme", L"SystemUsesLightTheme" };
+    DWORD light, old, size, i;
+    HKEY key;
+
+    if (RegCreateKeyExW( HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                         0, NULL, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, NULL, &key, NULL ))
+        return 0;
+    while (!MOUNTMGR_CALL( get_color_scheme, &light ))
+    {
+        TRACE( "host prefers %s theme\n", light ? "light" : "dark" );
+        for (i = 0; i < ARRAY_SIZE(names); i++)
+        {
+            size = sizeof(old);
+            if (RegQueryValueExW( key, names[i], NULL, NULL, (BYTE *)&old, &size ) || old != light)
+                RegSetValueExW( key, names[i], 0, REG_DWORD, (BYTE *)&light, sizeof(light) );
+        }
+    }
+    RegCloseKey( key );
+    return 0;
+}
 
 /* main entry point for the mount point manager driver */
 NTSTATUS WINAPI DriverEntry( DRIVER_OBJECT *driver, UNICODE_STRING *path )
@@ -607,6 +630,7 @@ NTSTATUS WINAPI DriverEntry( DRIVER_OBJECT *driver, UNICODE_STRING *path )
 
     thread = CreateThread( NULL, 0, device_op_thread, NULL, 0, NULL );
     CloseHandle( CreateThread( NULL, 0, run_loop_thread, thread, 0, NULL ));
+    CloseHandle( CreateThread( NULL, 0, color_scheme_thread, NULL, 0, NULL ));
 
 #ifdef _WIN64
     /* create a symlink so that the Wine port overrides key can be edited with 32-bit reg or regedit */

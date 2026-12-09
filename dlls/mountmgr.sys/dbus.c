@@ -27,6 +27,9 @@
 #include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
 #include <dlfcn.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -53,9 +56,12 @@ WINE_DEFAULT_DEBUG_CHANNEL(mountmgr);
     DO_FUNC(dbus_bus_get_private); \
     DO_FUNC(dbus_bus_remove_match); \
     DO_FUNC(dbus_connection_add_filter); \
+    DO_FUNC(dbus_connection_pop_message); \
+    DO_FUNC(dbus_connection_read_write); \
     DO_FUNC(dbus_connection_read_write_dispatch); \
     DO_FUNC(dbus_connection_remove_filter); \
     DO_FUNC(dbus_connection_send_with_reply_and_block); \
+    DO_FUNC(dbus_connection_set_exit_on_disconnect); \
     DO_FUNC(dbus_error_free); \
     DO_FUNC(dbus_error_init); \
     DO_FUNC(dbus_error_is_set); \
@@ -834,6 +840,102 @@ NTSTATUS dhcp_request( void *args )
 }
 #endif
 
+/* host light/dark preference from the XDG desktop portal on the session bus */
+static DBusConnection *portal_connection;
+
+/* returns 1 for light, 0 for dark, -1 for no preference */
+static int parse_color_scheme( DBusMessageIter *iter )
+{
+    DBusMessageIter sub;
+    dbus_uint32_t value;
+
+    /* Read() wraps the value in two variants, ReadOne() and SettingChanged in one */
+    while (p_dbus_message_iter_get_arg_type( iter ) == DBUS_TYPE_VARIANT)
+    {
+        p_dbus_message_iter_recurse( iter, &sub );
+        *iter = sub;
+    }
+    if (p_dbus_message_iter_get_arg_type( iter ) != DBUS_TYPE_UINT32) return -1;
+    p_dbus_message_iter_get_basic( iter, &value );
+    TRACE( "portal color-scheme %u\n", value );
+    return value == 1 ? 0 : value == 2 ? 1 : -1;
+}
+
+static int read_color_scheme(void)
+{
+    static const char *methods[] = { "ReadOne", "Read" };
+    const char *namespace = "org.freedesktop.appearance", *key = "color-scheme";
+    DBusMessage *request, *reply;
+    DBusMessageIter iter;
+    DBusError error;
+    unsigned int i;
+    int ret;
+
+    if (!load_dbus_functions()) return -1;
+    p_dbus_error_init( &error );
+    if (!(portal_connection = p_dbus_bus_get_private( DBUS_BUS_SESSION, &error )))
+    {
+        WARN( "failed to get session dbus connection: %s\n", error.message );
+        p_dbus_error_free( &error );
+        return -1;
+    }
+    /* don't let a session bus disconnect exit the whole process */
+    p_dbus_connection_set_exit_on_disconnect( portal_connection, FALSE );
+    p_dbus_bus_add_match( portal_connection, "type='signal',interface='org.freedesktop.portal.Settings',"
+                          "member='SettingChanged',arg0='org.freedesktop.appearance',arg1='color-scheme'", &error );
+    if (p_dbus_error_is_set( &error ))
+    {
+        WARN( "failed to add portal match: %s\n", error.message );
+        p_dbus_error_free( &error );
+    }
+
+    for (i = 0; i < ARRAY_SIZE(methods); i++)
+    {
+        if (!(request = p_dbus_message_new_method_call( "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                                                        "org.freedesktop.portal.Settings", methods[i] ))) return -1;
+        p_dbus_message_iter_init_append( request, &iter );
+        p_dbus_message_iter_append_basic( &iter, DBUS_TYPE_STRING, &namespace );
+        p_dbus_message_iter_append_basic( &iter, DBUS_TYPE_STRING, &key );
+        reply = p_dbus_connection_send_with_reply_and_block( portal_connection, request, 1000, &error );
+        p_dbus_message_unref( request );
+        if (reply)
+        {
+            ret = p_dbus_message_iter_init( reply, &iter ) ? parse_color_scheme( &iter ) : -1;
+            p_dbus_message_unref( reply );
+            return ret;
+        }
+        WARN( "portal %s failed: %s\n", methods[i], error.message );
+        p_dbus_error_free( &error );
+    }
+    return -1;
+}
+
+/* returns -2 once no further changes can be reported */
+static int wait_color_scheme(void)
+{
+    DBusMessage *msg;
+    DBusMessageIter iter;
+    int ret = -1;
+
+    if (!portal_connection) return -2;
+    for (;;)
+    {
+        while ((msg = p_dbus_connection_pop_message( portal_connection )))
+        {
+            /* skip the namespace and key arguments */
+            if (p_dbus_message_is_signal( msg, "org.freedesktop.portal.Settings", "SettingChanged" ) &&
+                p_dbus_message_iter_init( msg, &iter ) && p_dbus_message_iter_next( &iter ) &&
+                p_dbus_message_iter_next( &iter ))
+                ret = parse_color_scheme( &iter );
+            p_dbus_message_unref( msg );
+            if (ret != -1) return ret;
+        }
+        if (!p_dbus_connection_read_write( portal_connection, -1 )) break;
+    }
+    WARN( "session dbus connection lost\n" );
+    return -2;
+}
+
 #else  /* SONAME_LIBDBUS_1 */
 
 void run_dbus_loop(void)
@@ -841,4 +943,32 @@ void run_dbus_loop(void)
     TRACE( "Skipping, DBUS support not compiled in\n" );
 }
 
+static int read_color_scheme(void) { return -1; }
+static int wait_color_scheme(void) { return -2; }
+
 #endif  /* SONAME_LIBDBUS_1 */
+
+/* blocks until the host has an explicit light/dark preference; the first call returns immediately with it */
+NTSTATUS get_color_scheme( void *args )
+{
+    static BOOL started;
+    const char *theme = getenv( "GTK_THEME" );
+    size_t len = theme ? strlen( theme ) : 0;
+    int light;
+
+    for (;;)
+    {
+        light = started ? wait_color_scheme() : read_color_scheme();
+        started = TRUE;
+        if (light != -1) break;
+        /* fall back to an explicitly dark GTK theme, e.g. Adwaita:dark */
+        if (len > 5 && (!strcasecmp( theme + len - 5, ":dark" ) || !strcasecmp( theme + len - 5, "-dark" )))
+        {
+            light = 0;
+            break;
+        }
+    }
+    if (light < 0) return STATUS_NO_MORE_ENTRIES;
+    *(DWORD *)args = light;
+    return STATUS_SUCCESS;
+}

@@ -173,6 +173,7 @@ enum mountmgr_funcs
     unix_write_credential,
     unix_delete_credential,
     unix_enumerate_credentials,
+    unix_get_color_scheme,
     unix_funcs_count
 };
 
@@ -191,3 +192,4 @@ extern NTSTATUS read_credential( void *args );
 extern NTSTATUS write_credential( void *args );
 extern NTSTATUS delete_credential( void *args );
 extern NTSTATUS enumerate_credentials( void *args );
+extern NTSTATUS get_color_scheme( void *args );
