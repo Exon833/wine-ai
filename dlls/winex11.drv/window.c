@@ -105,6 +105,9 @@ static const WCHAR clip_window_prop[] =
     {'_','_','w','i','n','e','_','x','1','1','_','c','l','i','p','_','w','i','n','d','o','w',0};
 static const WCHAR focus_time_prop[] =
     {'_','_','w','i','n','e','_','x','1','1','_','f','o','c','u','s','_','t','i','m','e',0};
+/* set by DwmSetWindowAttribute(DWMWA_USE_IMMERSIVE_DARK_MODE), SetWindowCompositionAttribute or the app */
+static const WCHAR dark_mode_prop[] =
+    {'U','s','e','I','m','m','e','r','s','i','v','e','D','a','r','k','M','o','d','e','C','o','l','o','r','s',0};
 
 static const char *debugstr_mwm_hints( const MwmHints *hints )
 {
@@ -1234,6 +1237,15 @@ static void set_wm_hints( struct x11drv_win_data *data )
     set_size_hints( data, style );
     set_mwm_hints( data, style, ex_style );
     set_style_hints( data, style, ex_style );
+
+    /* GTK based window managers draw a dark frame for this variant */
+    if (NtUserGetProp( data->hwnd, dark_mode_prop ))
+    {
+        TRACE( "window %p/%lx, setting _GTK_THEME_VARIANT dark\n", data->hwnd, data->whole_window );
+        XChangeProperty( data->display, data->whole_window, x11drv_atom(_GTK_THEME_VARIANT),
+                         x11drv_atom(UTF8_STRING), 8, PropModeReplace, (unsigned char *)"dark", 4 );
+    }
+    else XDeleteProperty( data->display, data->whole_window, x11drv_atom(_GTK_THEME_VARIANT) );
 }
 
 

@@ -158,6 +158,7 @@ const char * const X11DRV_atom_names[NB_XATOMS - FIRST_XATOM] =
     "_NET_WM_WINDOW_TYPE_NORMAL",
     "_NET_WM_WINDOW_TYPE_UTILITY",
     "_NET_WORKAREA",
+    "_GTK_THEME_VARIANT",
     "_GTK_WORKAREAS_D0",
     "_XEMBED",
     "_XEMBED_INFO",
