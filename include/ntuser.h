@@ -1127,6 +1127,7 @@ enum
     NtUserCallOneParam_SetThreadDpiAwarenessContext,
     NtUserCallOneParam_D3DKMTOpenAdapterFromGdiDisplayName,
     NtUserCallOneParam_GetAsyncKeyboardState,
+    NtUserCallOneParam_SetDarkMenus,
     /* temporary exports */
     NtUserGetDeskPattern,
 };

@@ -160,6 +160,29 @@ static BOOL exit_menu = FALSE;
 static SIZE menucharsize;
 static UINT od_item_height; /* default owner drawn item height */
 
+/* popup menu colours used when uxtheme's preferred app mode asks for dark menus */
+static const struct
+{
+    COLORREF bk, text, hot_bk, hot_text, gray_text, separator, border;
+} dark_colors = /* measured on Windows 11 */
+{
+    RGB(0x2b, 0x2b, 0x2b), RGB(0xff, 0xff, 0xff), RGB(0x35, 0x35, 0x35),
+    RGB(0xff, 0xff, 0xff), RGB(0x6d, 0x6d, 0x6d), RGB(0x3e, 0x3e, 0x3e), RGB(0x80, 0x80, 0x80)
+};
+static BOOL dark_menus;
+
+void set_dark_menus( BOOL enable )
+{
+    TRACE( "dark popup menus %d\n", enable );
+    dark_menus = enable;
+}
+
+static HBRUSH dark_brush( HDC hdc, COLORREF color )
+{
+    NtGdiGetAndSetDCDword( hdc, NtGdiSetDCBrushColor, color, NULL );
+    return GetStockObject( DC_BRUSH );
+}
+
 /**********************************************************************
  *           NtUserCopyAcceleratorTable   (win32u.@)
  */
@@ -2405,7 +2428,8 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
 {
     UINT arrow_width = 0, arrow_height = 0;
     HRGN old_clip = NULL, clip;
-    BOOL flat_menu = FALSE;
+    BOOL flat_menu = FALSE, dark = dark_menus && !menu_bar && !(item->fType & MF_OWNERDRAW);
+    COLORREF dark_bk = (item->fState & MF_HILITE) ? dark_colors.hot_bk : dark_colors.bk;
     RECT rect, bmprc;
     int bkgnd;
 
@@ -2436,7 +2460,13 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
     bkgnd = (menu_bar && flat_menu) ? COLOR_MENUBAR : COLOR_MENU;
 
     /* Setup colors */
-    if (item->fState & MF_HILITE)
+    if (dark)
+    {
+        NtGdiGetAndSetDCDword( hdc, NtGdiSetTextColor, (item->fState & MF_GRAYED) ? dark_colors.gray_text :
+                               (item->fState & MF_HILITE) ? dark_colors.hot_text : dark_colors.text, NULL );
+        NtGdiGetAndSetDCDword( hdc, NtGdiSetBkColor, dark_bk, NULL );
+    }
+    else if (item->fState & MF_HILITE)
     {
         if (menu_bar && !flat_menu)
         {
@@ -2515,7 +2545,9 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
 
     if (menu_bar && (item->fType & MF_SEPARATOR)) goto done;
 
-    if (item->fState & MF_HILITE)
+    if (dark)
+        fill_rect( hdc, &rect, dark_brush( hdc, dark_bk ));
+    else if (item->fState & MF_HILITE)
     {
         if (flat_menu)
         {
@@ -2546,7 +2578,12 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
         rc.left -= MENU_COL_SPACE / 2 + 1;
         rc.top = 3;
         rc.bottom = menu->Height - 3;
-        if (flat_menu)
+        if (dark)
+        {
+            rc.right = rc.left + 1;
+            fill_rect( hdc, &rc, dark_brush( hdc, dark_colors.separator ));
+        }
+        else if (flat_menu)
         {
             oldPen = NtGdiSelectPen( hdc, get_sys_color_pen( COLOR_BTNSHADOW ));
             NtGdiMoveTo( hdc, rc.left, rc.top, NULL );
@@ -2565,7 +2602,12 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
 
         InflateRect( &rc, -1, 0 );
         rc.top = ( rc.top + rc.bottom) / 2;
-        if (flat_menu)
+        if (dark)
+        {
+            rc.bottom = rc.top + 1;
+            fill_rect( hdc, &rc, dark_brush( hdc, dark_colors.separator ));
+        }
+        else if (flat_menu)
         {
             oldPen = NtGdiSelectPen( hdc, get_sys_color_pen( COLOR_BTNSHADOW ));
             NtGdiMoveTo( hdc, rc.left, rc.top, NULL );
@@ -2698,7 +2740,7 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
             if ((item->text[i] == '\t') || (item->text[i] == '\b'))
                 break;
 
-        if (item->fState & MF_GRAYED)
+        if ((item->fState & MF_GRAYED) && !dark)
         {
             if (!(item->fState & MF_HILITE) )
             {
@@ -2726,7 +2768,7 @@ static void draw_menu_item( HWND hwnd, struct menu *menu, HWND owner, HDC hdc,
                 format = DT_RIGHT | DT_VCENTER | DT_SINGLELINE;
             }
 
-            if (item->fState & MF_GRAYED)
+            if ((item->fState & MF_GRAYED) && !dark)
             {
                 if (!(item->fState & MF_HILITE) )
                 {
@@ -2807,6 +2849,12 @@ static void draw_scroll_arrow( HDC hdc, int x, int top, int height, BOOL up, BOO
     HBRUSH brush = get_sys_color_brush( enabled ? COLOR_BTNTEXT : COLOR_BTNSHADOW );
     HBRUSH light = get_sys_color_brush( COLOR_3DLIGHT );
 
+    if (dark_menus)
+    {
+        brush = dark_brush( hdc, enabled ? dark_colors.text : dark_colors.gray_text );
+        enabled = TRUE; /* no embossed shadow on dark */
+    }
+
     if (!up)
     {
         top = top + height;
@@ -2869,7 +2917,7 @@ static int frame_rect( HDC hdc, const RECT *rect, HBRUSH hbrush )
 
 static void draw_popup_menu( HWND hwnd, HDC hdc, HMENU hmenu )
 {
-    HBRUSH prev_hrush, brush = get_sys_color_brush( COLOR_MENU );
+    HBRUSH prev_hrush, brush = dark_menus ? dark_brush( hdc, dark_colors.bk ) : get_sys_color_brush( COLOR_MENU );
     struct menu *menu = unsafe_menu_ptr( hmenu );
     RECT rect;
 
@@ -2891,7 +2939,9 @@ static void draw_popup_menu( HWND hwnd, HDC hdc, HMENU hmenu )
             BOOL flat_menu = FALSE;
 
             NtUserSystemParametersInfo( SPI_GETFLATMENU, 0, &flat_menu, 0 );
-            if (flat_menu)
+            if (dark_menus)
+                frame_rect( hdc, &rect, dark_brush( hdc, dark_colors.border ));
+            else if (flat_menu)
                 frame_rect( hdc, &rect, get_sys_color_brush( COLOR_BTNSHADOW ));
             else
                 draw_rect_edge( hdc, &rect, EDGE_RAISED, BF_RECT, 1 );
