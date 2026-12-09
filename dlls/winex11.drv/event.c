@@ -959,6 +959,7 @@ static BOOL X11DRV_Expose( HWND hwnd, XEvent *xev )
     POINT pos;
     struct x11drv_win_data *data;
     UINT flags = RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN;
+    BOOL client;
 
     TRACE( "win %p (%lx) %d,%d %dx%d\n",
            hwnd, event->window, event->x, event->y, event->width, event->height );
@@ -996,9 +997,12 @@ static BOOL X11DRV_Expose( HWND hwnd, XEvent *xev )
     }
     else flags &= ~RDW_ALLCHILDREN;
 
+    client = event->window == data->client_window;
     release_win_data( data );
 
-    NtUserExposeWindowSurface( hwnd, flags, &rect, NtUserGetWinMonitorDpi( hwnd, MDT_RAW_DPI ) );
+    /* client window contents (OpenGL, Vulkan, D3D) are not kept in the window surface, the app has to redraw them */
+    if (client) NtUserRedrawWindow( hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN );
+    else NtUserExposeWindowSurface( hwnd, flags, &rect, NtUserGetWinMonitorDpi( hwnd, MDT_RAW_DPI ) );
     return TRUE;
 }
 
