@@ -640,8 +640,30 @@ static HRESULT UXTHEME_DrawGlyph(HTHEME hTheme, HDC hdc, int iPartId,
         return UXTHEME_DrawImageGlyph(hTheme, hdc, iPartId, iStateId, pRect, pOptions);
     }
     else if(glyphtype == GT_FONTGLYPH) {
-        /* I don't know what a font glyph is, I've never seen it used in any themes */
-        FIXME("Font glyph\n");
+        /* GlyphIndex is a character of GlyphFont, drawn centered in GlyphTextColor */
+        COLORREF color = RGB(0,0,0), old_color;
+        HFONT font, old_font;
+        LOGFONTW lf;
+        int index, old_mode;
+        WCHAR ch;
+
+        if (FAILED(GetThemeInt(hTheme, iPartId, iStateId, TMT_GLYPHINDEX, &index))
+            || FAILED(GetThemeFont(hTheme, hdc, iPartId, iStateId, TMT_GLYPHFONT, &lf)))
+            return S_OK;
+        GetThemeColor(hTheme, iPartId, iStateId, TMT_GLYPHTEXTCOLOR, &color);
+        TRACE("font glyph %#x %s color %#lx\n", index, debugstr_w(lf.lfFaceName), color);
+        ch = index;
+        lf.lfCharSet = DEFAULT_CHARSET; /* let symbol fonts such as Marlett match by name */
+        if (!(font = CreateFontIndirectW(&lf)))
+            return HRESULT_FROM_WIN32(GetLastError());
+        old_font = SelectObject(hdc, font);
+        old_color = SetTextColor(hdc, color);
+        old_mode = SetBkMode(hdc, TRANSPARENT);
+        DrawTextW(hdc, &ch, 1, pRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SetBkMode(hdc, old_mode);
+        SetTextColor(hdc, old_color);
+        SelectObject(hdc, old_font);
+        DeleteObject(font);
     }
     return S_OK;
 }
@@ -1098,8 +1120,6 @@ HRESULT WINAPI DrawThemeBackgroundEx(HTHEME hTheme, HDC hdc, int iPartId,
         return E_HANDLE;
 
     GetThemeEnumValue(hTheme, iPartId, iStateId, TMT_BGTYPE, &bgtype);
-    if (bgtype == BT_NONE) return S_OK;
-
     /* Ensure we have a DTBGOPTS structure available, simplifies some of the code */
     opts = pOptions;
     if(!opts) opts = &defaultOpts;
@@ -1118,6 +1138,8 @@ HRESULT WINAPI DrawThemeBackgroundEx(HTHEME hTheme, HDC hdc, int iPartId,
         hr = UXTHEME_DrawImageBackground(hTheme, hdc, iPartId, iStateId, &rt, opts);
     else if(bgtype == BT_BORDERFILL)
         hr = UXTHEME_DrawBorderBackground(hTheme, hdc, iPartId, iStateId, pRect, opts);
+    else if(bgtype == BT_NONE)
+        hr = S_OK; /* no background, but a glyph may still be drawn */
     else {
         FIXME("Unknown background type\n");
         /* This should never happen, and hence I don't know what to return */
