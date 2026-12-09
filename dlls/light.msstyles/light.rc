@@ -80,6 +80,28 @@ THEMES_INI TEXTFILE
 "ToolTip = Light Visual Style\r\n"
 }
 
+/* Dark mode colors (R G B) for the DarkMode_* classes, measured on Windows 11.
+ * Windows leaves list, tree, header and group box colors to the application. */
+#define DARK_TEXT            "255 255 255"
+#define DARK_EDIT_BG         "56 56 56"
+#define DARK_BUTTON_FACE     "51 51 51"
+#define DARK_BUTTON_HOT      "69 69 69"
+#define DARK_BUTTON_PRESSED  "102 102 102"
+#define DARK_BORDER          "155 155 155"
+#define DARK_DISABLED_TEXT   "109 109 109"
+#define DARK_SCROLL_TRACK    "23 23 23"
+#define DARK_SCROLL_THUMB    "149 149 149"
+#define DARK_SCROLL_THUMB_HOT "149 149 149"
+#define DARK_ARROW           "149 149 149"
+#define DARK_DIVIDER         "77 77 77"
+#define DARK_TREE_GLYPH      "217 217 217"
+/* Marlett characters used as arrow glyphs */
+#define DARK_GLYPH_FONT      "Marlett, 8"
+#define GLYPH_LEFT           "51"
+#define GLYPH_RIGHT          "52"
+#define GLYPH_UP             "53"
+#define GLYPH_DOWN           "54"
+
 /* Light theme definition */
 /* Blue theme */
 BLUE_INI TEXTFILE
@@ -3144,6 +3166,219 @@ BLUE_INI TEXTFILE
 
 "[Window.Border]\r\n"
 "Width = 1\r\n"
+
+"\r\n; Dark mode classes, used for windows that allow dark mode\r\n"
+"[DarkMode_Explorer::ScrollBar.ArrowBtn]\r\n"
+"BgType = BorderFill\r\n"
+"BorderSize = 0\r\n"
+"FillColor = " DARK_SCROLL_TRACK "\r\n"
+"GlyphType = FontGlyph\r\n"
+"GlyphFont = " DARK_GLYPH_FONT "\r\n"
+"GlyphTextColor = " DARK_ARROW "\r\n"
+"GlyphIndex = " GLYPH_UP "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ArrowBtn(UpHot)]\r\n"
+"GlyphTextColor = " DARK_TEXT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ArrowBtn(UpPressed)]\r\n"
+"GlyphTextColor = " DARK_TEXT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ArrowBtn(UpDisabled)]\r\n"
+"GlyphTextColor = " DARK_DISABLED_TEXT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ArrowBtn(DownNormal)]\r\n"
+"GlyphIndex = " GLYPH_DOWN "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ArrowBtn(DownHover)]\r\n"
+"GlyphIndex = " GLYPH_DOWN "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ArrowBtn(DownHot)]\r\n"
+"GlyphIndex = " GLYPH_DOWN "\r\n"
+"GlyphTextColor = " DARK_TEXT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ArrowBtn(DownPressed)]\r\n"
+"GlyphIndex = " GLYPH_DOWN "\r\n"
+"GlyphTextColor = " DARK_TEXT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ArrowBtn(DownDisabled)]\r\n"
+"GlyphIndex = " GLYPH_DOWN "\r\n"
+"GlyphTextColor = " DARK_DISABLED_TEXT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ArrowBtn(LeftNormal)]\r\n"
+"GlyphIndex = " GLYPH_LEFT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ArrowBtn(LeftHover)]\r\n"
+"GlyphIndex = " GLYPH_LEFT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ArrowBtn(LeftHot)]\r\n"
+"GlyphIndex = " GLYPH_LEFT "\r\n"
+"GlyphTextColor = " DARK_TEXT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ArrowBtn(LeftPressed)]\r\n"
+"GlyphIndex = " GLYPH_LEFT "\r\n"
+"GlyphTextColor = " DARK_TEXT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ArrowBtn(LeftDisabled)]\r\n"
+"GlyphIndex = " GLYPH_LEFT "\r\n"
+"GlyphTextColor = " DARK_DISABLED_TEXT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ArrowBtn(RightNormal)]\r\n"
+"GlyphIndex = " GLYPH_RIGHT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ArrowBtn(RightHover)]\r\n"
+"GlyphIndex = " GLYPH_RIGHT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ArrowBtn(RightHot)]\r\n"
+"GlyphIndex = " GLYPH_RIGHT "\r\n"
+"GlyphTextColor = " DARK_TEXT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ArrowBtn(RightPressed)]\r\n"
+"GlyphIndex = " GLYPH_RIGHT "\r\n"
+"GlyphTextColor = " DARK_TEXT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ArrowBtn(RightDisabled)]\r\n"
+"GlyphIndex = " GLYPH_RIGHT "\r\n"
+"GlyphTextColor = " DARK_DISABLED_TEXT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ThumbBtnVert]\r\n"
+"BgType = BorderFill\r\n"
+"BorderSize = 2\r\n"
+"FillColor = " DARK_SCROLL_THUMB "\r\n"
+"BorderColor = " DARK_SCROLL_TRACK "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ThumbBtnVert(Hot)]\r\n"
+"FillColor = " DARK_SCROLL_THUMB_HOT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ThumbBtnVert(Pressed)]\r\n"
+"FillColor = " DARK_SCROLL_THUMB_HOT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.GripperVert]\r\n"
+"BgType = None\r\n"
+
+"[DarkMode_Explorer::ScrollBar.LowerTrackVert]\r\n"
+"BgType = BorderFill\r\n"
+"BorderSize = 0\r\n"
+"FillColor = " DARK_SCROLL_TRACK "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.UpperTrackVert]\r\n"
+"BgType = BorderFill\r\n"
+"BorderSize = 0\r\n"
+"FillColor = " DARK_SCROLL_TRACK "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ThumbBtnHorz]\r\n"
+"BgType = BorderFill\r\n"
+"BorderSize = 2\r\n"
+"FillColor = " DARK_SCROLL_THUMB "\r\n"
+"BorderColor = " DARK_SCROLL_TRACK "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ThumbBtnHorz(Hot)]\r\n"
+"FillColor = " DARK_SCROLL_THUMB_HOT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.ThumbBtnHorz(Pressed)]\r\n"
+"FillColor = " DARK_SCROLL_THUMB_HOT "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.GripperHorz]\r\n"
+"BgType = None\r\n"
+
+"[DarkMode_Explorer::ScrollBar.LowerTrackHorz]\r\n"
+"BgType = BorderFill\r\n"
+"BorderSize = 0\r\n"
+"FillColor = " DARK_SCROLL_TRACK "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.UpperTrackHorz]\r\n"
+"BgType = BorderFill\r\n"
+"BorderSize = 0\r\n"
+"FillColor = " DARK_SCROLL_TRACK "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.SizeBox]\r\n"
+"BgType = BorderFill\r\n"
+"BorderSize = 0\r\n"
+"FillColor = " DARK_SCROLL_TRACK "\r\n"
+
+"[DarkMode_Explorer::ScrollBar.SizeBoxBkgnd]\r\n"
+"FillColor = " DARK_SCROLL_TRACK "\r\n"
+
+"[DarkMode_Explorer::TreeView]\r\n"
+"BgType = BorderFill\r\n"
+"BorderSize = 1\r\n"
+"FillColor = 255 255 255\r\n"
+"BorderColor = 174 174 174\r\n"
+
+"[DarkMode_Explorer::TreeView.Glyph]\r\n"
+"BgType = None\r\n"
+"GlyphType = FontGlyph\r\n"
+"GlyphFont = " DARK_GLYPH_FONT "\r\n"
+"GlyphTextColor = " DARK_TREE_GLYPH "\r\n"
+"GlyphIndex = " GLYPH_RIGHT "\r\n"
+
+"[DarkMode_Explorer::TreeView.Glyph(Opened)]\r\n"
+"GlyphIndex = " GLYPH_DOWN "\r\n"
+
+"[DarkMode_Explorer::Button.PushButton]\r\n"
+"BgType = BorderFill\r\n"
+"BorderSize = 1\r\n"
+"FillColor = " DARK_BUTTON_FACE "\r\n"
+"BorderColor = " DARK_BORDER "\r\n"
+"TextColor = " DARK_TEXT "\r\n"
+
+"[DarkMode_Explorer::Button.PushButton(Hot)]\r\n"
+"FillColor = " DARK_BUTTON_HOT "\r\n"
+
+"[DarkMode_Explorer::Button.PushButton(Pressed)]\r\n"
+"FillColor = " DARK_BUTTON_PRESSED "\r\n"
+
+"[DarkMode_Explorer::Button.PushButton(Disabled)]\r\n"
+"BorderColor = " DARK_DIVIDER "\r\n"
+"TextColor = " DARK_DISABLED_TEXT "\r\n"
+
+"[DarkMode_Explorer::Button.CheckBox]\r\n"
+"TextColor = " DARK_TEXT "\r\n"
+
+"[DarkMode_Explorer::ToolTip.Standard]\r\n"
+"BgType = BorderFill\r\n"
+"BorderSize = 1\r\n"
+"FillColor = " DARK_BUTTON_FACE "\r\n"
+"BorderColor = " DARK_BORDER "\r\n"
+"TextColor = " DARK_TEXT "\r\n"
+
+"[DarkMode_CFD::Edit]\r\n"
+"BgType = BorderFill\r\n"
+"BorderSize = 1\r\n"
+"FillColor = " DARK_EDIT_BG "\r\n"
+"BorderColor = " DARK_BORDER "\r\n"
+
+"[DarkMode_CFD::Edit.EditText(Disabled)]\r\n"
+"FillColor = " DARK_EDIT_BG "\r\n"
+"TextColor = " DARK_DISABLED_TEXT "\r\n"
+
+"[DarkMode_CFD::Edit.EditText(ReadOnly)]\r\n"
+"FillColor = " DARK_EDIT_BG "\r\n"
+
+"[DarkMode_CFD::ComboBox]\r\n"
+"BgType = BorderFill\r\n"
+"BorderSize = 1\r\n"
+"FillColor = " DARK_BUTTON_FACE "\r\n"
+"BorderColor = " DARK_BORDER "\r\n"
+"TextColor = " DARK_TEXT "\r\n"
+
+"[DarkMode_CFD::ComboBox.DropDownButton]\r\n"
+"BgType = BorderFill\r\n"
+"BorderSize = 0\r\n"
+"FillColor = " DARK_BUTTON_FACE "\r\n"
+"GlyphType = FontGlyph\r\n"
+"GlyphFont = " DARK_GLYPH_FONT "\r\n"
+"GlyphTextColor = " DARK_ARROW "\r\n"
+"GlyphIndex = " GLYPH_DOWN "\r\n"
+
+"[DarkMode_CFD::ComboBox.DropDownButton(Hot)]\r\n"
+"FillColor = " DARK_BUTTON_HOT "\r\n"
+
+"[DarkMode_CFD::ComboBox.DropDownButton(Pressed)]\r\n"
+"FillColor = " DARK_BUTTON_PRESSED "\r\n"
+
+"[DarkMode_CFD::ComboBox.DropDownButton(Disabled)]\r\n"
+"GlyphTextColor = " DARK_DISABLED_TEXT "\r\n"
+
 }
 
 /* Button */
