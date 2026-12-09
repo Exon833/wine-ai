@@ -1626,6 +1626,21 @@ BOOL WINAPI SetWindowDisplayAffinity(HWND hwnd, DWORD affinity)
  */
 BOOL WINAPI SetWindowCompositionAttribute(HWND hwnd, void *data)
 {
+    const struct { DWORD attrib; void *data; SIZE_T size; } *attr = data;
+
+    if (attr && attr->attrib == 26 /* WCA_USEDARKMODECOLORS */)
+    {
+        if (!attr->data || attr->size != sizeof(BOOL))
+        {
+            SetLastError(ERROR_INVALID_PARAMETER);
+            return FALSE;
+        }
+        TRACE("(%p, %p) dark mode %d\n", hwnd, data, *(BOOL *)attr->data);
+        /* same flag as DwmSetWindowAttribute(DWMWA_USE_IMMERSIVE_DARK_MODE); winex11 reads it on frame changes */
+        if (!SetPropW(hwnd, L"UseImmersiveDarkModeColors", (HANDLE)(ULONG_PTR)!!*(BOOL *)attr->data)) return FALSE;
+        return NtUserSetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                                  SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+    }
     FIXME("(%p, %p): stub\n", hwnd, data);
     SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
     return FALSE;
