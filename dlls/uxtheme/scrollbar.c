@@ -44,7 +44,7 @@ void WINAPI UXTHEME_ScrollBarDraw(HWND hwnd, HDC dc, INT bar, enum SCROLL_HITTES
     if (bar == SB_CTL)
         theme = GetWindowTheme(hwnd);
     else
-        theme = OpenThemeDataForDpi(NULL, WC_SCROLLBARW, GetDpiForWindow(hwnd));
+        theme = OpenThemeDataEx(hwnd, WC_SCROLLBARW, OTD_NONCLIENT);
 
     if (!theme)
     {
@@ -73,7 +73,15 @@ void WINAPI UXTHEME_ScrollBarDraw(HWND hwnd, HDC dc, INT bar, enum SCROLL_HITTES
         SIZE grippersize;
 
         if (bar == SB_CTL)
-            track_brush = (HBRUSH)SendMessageW(GetParent(hwnd), WM_CTLCOLORSCROLLBAR, (WPARAM)dc, (LPARAM)hwnd);
+        {
+            HWND parent = GetParent(hwnd);
+            HBRUSH def_brush = (HBRUSH)DefWindowProcW(parent, WM_CTLCOLORSCROLLBAR, (WPARAM)dc, (LPARAM)hwnd);
+
+            track_brush = (HBRUSH)SendMessageW(parent, WM_CTLCOLORSCROLLBAR, (WPARAM)dc, (LPARAM)hwnd);
+            /* the DefWindowProc brush means the parent didn't choose one, draw the theme tracks */
+            if (track_brush == def_brush) track_brush = NULL;
+            TRACE("track brush %p, default %p\n", track_brush, def_brush);
+        }
 
         if (disabled) {
             uppertrackstate = SCRBS_DISABLED;
@@ -253,6 +261,21 @@ void WINAPI UXTHEME_ScrollBarDraw(HWND hwnd, HDC dc, INT bar, enum SCROLL_HITTES
                 else
                     DrawThemeBackground(theme, dc, SBP_LOWERTRACKHORZ, lowertrackstate, &partrect, NULL);
             }
+        }
+    }
+
+    /* the size box between the window scrollbars sits below the vertical one */
+    if (bar == SB_VERT && style & WS_HSCROLL)
+    {
+        COLORREF color;
+        RECT box = {rect->left, rect->bottom, rect->right, rect->bottom + GetSystemMetrics(SM_CYHSCROLL)};
+
+        if (SUCCEEDED(GetThemeColor(theme, SBP_SIZEBOXBKGND, 0, TMT_FILLCOLOR, &color)))
+        {
+            TRACE("size box %s color %#lx\n", wine_dbgstr_rect(&box), color);
+            color = SetDCBrushColor(dc, color);
+            FillRect(dc, &box, GetStockObject(DC_BRUSH));
+            SetDCBrushColor(dc, color);
         }
     }
 

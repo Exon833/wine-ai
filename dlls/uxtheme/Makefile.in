@@ -1,7 +1,7 @@
 EXTRADEFS = -D_UXTHEME_
 MODULE    = uxtheme.dll
 IMPORTLIB = uxtheme
-IMPORTS   = user32 gdi32 advapi32
+IMPORTS   = user32 gdi32 advapi32 win32u
 DELAYIMPORTS = msimg32
 
 SOURCES = \

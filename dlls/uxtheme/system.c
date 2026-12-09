@@ -26,6 +26,7 @@
 #include "wingdi.h"
 #include "winuser.h"
 #include "winreg.h"
+#include "ntuser.h"
 #include "vfwmsgs.h"
 #include "uxtheme.h"
 #include "vssym32.h"
@@ -613,6 +614,32 @@ static LPWSTR UXTHEME_GetWindowProperty(HWND hwnd, ATOM aProp, LPWSTR pszBuffer,
     return NULL;
 }
 
+static LONG preferred_app_mode; /* 0 default, 1 allow dark, 2 force dark, 3 force light */
+BOOLEAN WINAPI ShouldAppsUseDarkMode(void);
+BOOLEAN WINAPI IsDarkModeAllowedForWindow(HWND hwnd);
+
+/* Open the DarkMode_<app> class when the window allows dark mode and dark mode is on */
+static PTHEME_CLASS open_dark_theme_class(HWND hwnd, LPCWSTR app, LPCWSTR class_list, UINT dpi)
+{
+    WCHAR dark[MAX_THEME_APP_NAME];
+    PTHEME_CLASS cls;
+
+    if (!app || !wcsnicmp(app, L"DarkMode_", 9) || !IsDarkModeAllowedForWindow(hwnd)
+        || (preferred_app_mode != 2 && !ShouldAppsUseDarkMode()))
+        return NULL;
+
+    swprintf(dark, ARRAY_SIZE(dark), L"DarkMode_%s", app);
+    cls = MSSTYLES_OpenThemeClass(dark, class_list, dpi);
+    /* only the plain class matched, let the caller try X::Class first */
+    if (cls && !cls->szAppName[0])
+    {
+        MSSTYLES_CloseThemeClass(cls);
+        cls = NULL;
+    }
+    TRACE("%p: %s %s -> %p\n", hwnd, debugstr_w(dark), debugstr_w(class_list), cls);
+    return cls;
+}
+
 static HTHEME open_theme_data(HWND hwnd, LPCWSTR pszClassList, DWORD flags, UINT dpi)
 {
     WCHAR szAppBuff[256];
@@ -628,7 +655,7 @@ static HTHEME open_theme_data(HWND hwnd, LPCWSTR pszClassList, DWORD flags, UINT
         return NULL;
     }
 
-    if(flags)
+    if(flags & ~OTD_NONCLIENT)
         FIXME("unhandled flags: %lx\n", flags);
 
     if(bThemeActive)
@@ -639,10 +666,11 @@ static HTHEME open_theme_data(HWND hwnd, LPCWSTR pszClassList, DWORD flags, UINT
         if(!pszUseClassList)
             pszUseClassList = pszClassList;
 
-        if (pszUseClassList)
+        if (pszUseClassList && !(hTheme = open_dark_theme_class(hwnd, pszAppName, pszUseClassList, dpi)))
             hTheme = MSSTYLES_OpenThemeClass(pszAppName, pszUseClassList, dpi);
     }
-    if(IsWindow(hwnd))
+    /* non-client parts (e.g. window scrollbars) must not replace the window's own theme */
+    if(IsWindow(hwnd) && !(flags & OTD_NONCLIENT))
         SetPropW(hwnd, (LPCWSTR)MAKEINTATOM(atWindowTheme), hTheme);
     TRACE(" = %p\n", hTheme);
 
@@ -1253,6 +1281,15 @@ BOOL WINAPI ThemeHooksRemove(void)
     return TRUE;
 }
 
+/* tell win32u whether this process's popup menus are drawn dark */
+static void update_dark_menus(void)
+{
+    BOOL dark = preferred_app_mode == 2 || (preferred_app_mode == 1 && ShouldAppsUseDarkMode());
+
+    TRACE("mode %ld, dark menus %d\n", preferred_app_mode, dark);
+    NtUserCallOneParam(dark, NtUserCallOneParam_SetDarkMenus);
+}
+
 /**********************************************************************
  *      RefreshImmersiveColorPolicyState                  (UXTHEME.104)
  *
@@ -1260,6 +1297,7 @@ BOOL WINAPI ThemeHooksRemove(void)
 void WINAPI RefreshImmersiveColorPolicyState(void)
 {
     TRACE("\n");
+    update_dark_menus();
 }
 
 /**********************************************************************
@@ -1310,13 +1348,15 @@ BOOLEAN WINAPI AllowDarkModeForWindow(HWND hwnd, BOOLEAN allow)
  *      SetPreferredAppMode                             (UXTHEME.135)
  *
  */
-static LONG preferred_app_mode; /* 0 default, 1 allow dark, 2 force dark, 3 force light */
-
 int WINAPI SetPreferredAppMode(int app_mode)
 {
+    int prev;
+
     TRACE("%d\n", app_mode);
     if (app_mode < 0 || app_mode > 3) return preferred_app_mode;
-    return InterlockedExchange(&preferred_app_mode, app_mode);
+    prev = InterlockedExchange(&preferred_app_mode, app_mode);
+    update_dark_menus();
+    return prev;
 }
 
 /**********************************************************************
@@ -1326,6 +1366,7 @@ int WINAPI SetPreferredAppMode(int app_mode)
 void WINAPI FlushMenuThemes(void)
 {
     TRACE("\n");
+    update_dark_menus();
 }
 
 /**********************************************************************
