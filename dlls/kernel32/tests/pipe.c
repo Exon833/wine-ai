@@ -3142,6 +3142,7 @@ static void _overlapped_transact(unsigned line, HANDLE caller, void *write_buf, 
     res = TransactNamedPipe(caller, write_buf, write_size, read_buf, read_size, NULL, overlapped);
     ok_(__FILE__,line)(!res && GetLastError() == ERROR_IO_PENDING,
        "TransactNamedPipe returned: %x(%lu)\n", res, GetLastError());
+    ok_(__FILE__,line)(overlapped->Internal == STATUS_PENDING, "Internal = %Ix\n", overlapped->Internal);
 }
 
 #define overlapped_transact_failure(a,b,c,d,e,f) _overlapped_transact_failure(__LINE__,a,b,c,d,e,f)

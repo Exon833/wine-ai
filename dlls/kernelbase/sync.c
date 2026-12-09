@@ -1660,6 +1660,8 @@ BOOL WINAPI DECLSPEC_HOTPATCH TransactNamedPipe( HANDLE handle, LPVOID write_buf
         event = overlapped->hEvent;
         iosb = (IO_STATUS_BLOCK *)overlapped;
         if (((ULONG_PTR)event & 1) == 0) cvalue = overlapped;
+        overlapped->Internal = STATUS_PENDING;
+        overlapped->InternalHigh = 0;
     }
     else
     {
