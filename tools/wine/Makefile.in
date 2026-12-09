@@ -7,6 +7,8 @@ SOURCES = \
 	wine.man.in \
 	wine.pl.UTF-8.man.in
 
+wine_SYMLINKS = wine-ai
+
 wine_EXTRADEFS = -DBINDIR="\"${bindir}\"" -DLIBDIR="\"${libdir}\""
 
-INSTALL_LIB = $(PROGRAMS)
+INSTALL_LIB = $(PROGRAMS) $(wine_SYMLINKS)
