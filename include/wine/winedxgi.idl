@@ -95,3 +95,6 @@ interface IWineDXGIAdapter : IDXGIAdapter4
 interface IWineDXGIFactory : IDXGIFactory7
 {
 }
+
+/* Swapchain private data: the HWND DirectComposition shows a composition swapchain in. */
+cpp_quote("DEFINE_GUID(WINE_DXGI_COMPOSITION_WINDOW, 0x94ba5197, 0x4a5e, 0x4b23, 0xa4, 0xc9, 0x8e, 0xe7, 0x4b, 0xbd, 0xad, 0x1e);")

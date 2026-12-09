@@ -304,6 +304,8 @@ static HRESULT STDMETHODCALLTYPE d3d11_swapchain_GetDevice(IDXGISwapChain4 *ifac
 static HRESULT d3d11_swapchain_present(struct d3d11_swapchain *swapchain,
         unsigned int sync_interval, unsigned int flags)
 {
+    UINT size = sizeof(HWND);
+    HWND window = NULL;
     HRESULT hr;
 
     if (sync_interval > 4)
@@ -323,7 +325,11 @@ static HRESULT d3d11_swapchain_present(struct d3d11_swapchain *swapchain,
         return S_OK;
     }
 
-    if (SUCCEEDED(hr = wined3d_swapchain_present(swapchain->wined3d_swapchain, NULL, NULL, NULL, sync_interval, 0)))
+    /* Composition swapchains are shown in the window DirectComposition bound them to. */
+    dxgi_get_private_data(&swapchain->private_store, &WINE_DXGI_COMPOSITION_WINDOW, &size, &window);
+    if (window && !IsWindow(window))
+        window = NULL; /* the target window was destroyed: nothing is shown, keep rendering offscreen */
+    if (SUCCEEDED(hr = wined3d_swapchain_present(swapchain->wined3d_swapchain, NULL, NULL, window, sync_interval, 0)))
         InterlockedIncrement(&swapchain->present_count);
     return hr;
 }

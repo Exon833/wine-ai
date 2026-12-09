@@ -381,10 +381,24 @@ static void STDMETHODCALLTYPE dxgi_factory_UnregisterOcclusionStatus(IWineDXGIFa
 static HRESULT STDMETHODCALLTYPE dxgi_factory_CreateSwapChainForComposition(IWineDXGIFactory *iface,
         IUnknown *device, const DXGI_SWAP_CHAIN_DESC1 *desc, IDXGIOutput *output, IDXGISwapChain1 **swapchain)
 {
-    FIXME("iface %p, device %p, desc %p, output %p, swapchain %p stub!\n",
+    struct dxgi_factory *factory = impl_from_IWineDXGIFactory(iface);
+    HWND window;
+
+    TRACE("iface %p, device %p, desc %p, output %p, swapchain %p.\n",
             iface, device, desc, output, swapchain);
 
-    return E_NOTIMPL;
+    if (desc && (!desc->Width || !desc->Height || desc->Scaling != DXGI_SCALING_STRETCH
+            || (desc->SwapEffect != DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL
+            && desc->SwapEffect != DXGI_SWAP_EFFECT_FLIP_DISCARD)))
+    {
+        WARN("Invalid composition swapchain desc.\n");
+        return DXGI_ERROR_INVALID_CALL;
+    }
+
+    /* Render to the hidden device window until DirectComposition binds the swapchain to a target. */
+    if (!(window = dxgi_factory_get_device_window(factory)))
+        return E_FAIL;
+    return dxgi_factory_CreateSwapChainForHwnd(iface, device, window, desc, NULL, output, swapchain);
 }
 
 static UINT STDMETHODCALLTYPE dxgi_factory_GetCreationFlags(IWineDXGIFactory *iface)
