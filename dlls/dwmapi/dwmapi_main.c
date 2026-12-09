@@ -102,6 +102,20 @@ HRESULT WINAPI DwmSetWindowAttribute(HWND hwnd, DWORD attributenum, LPCVOID attr
 {
     static BOOL once;
 
+    /* 19 is DWMWA_USE_IMMERSIVE_DARK_MODE before Windows 10 build 19041 */
+    if (attributenum == DWMWA_USE_IMMERSIVE_DARK_MODE || attributenum == 19)
+    {
+        TRACE("(%p, %lu, %p, %lu)\n", hwnd, attributenum, attribute, size);
+        if (!attribute || size != sizeof(BOOL)) return E_INVALIDARG;
+        TRACE("dark mode %d\n", *(const BOOL *)attribute);
+        /* shared with SetWindowCompositionAttribute and pre-1809 apps; winex11 reads it on frame changes */
+        if (!SetPropW(hwnd, L"UseImmersiveDarkModeColors", (HANDLE)(ULONG_PTR)!!*(const BOOL *)attribute))
+            return E_HANDLE;
+        SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                     SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        return S_OK;
+    }
+
     if (!once++) FIXME("(%p, %lx, %p, %lx) stub\n", hwnd, attributenum, attribute, size);
 
     return S_OK;
@@ -217,6 +231,13 @@ HRESULT WINAPI DwmGetWindowAttribute(HWND hwnd, DWORD attribute, PVOID pv_attrib
         SetThreadDpiAwarenessContext(context);
         break;
     }
+    case 19:
+    case DWMWA_USE_IMMERSIVE_DARK_MODE:
+        if (!pv_attribute || size != sizeof(BOOL))
+            return E_INVALIDARG;
+        *(BOOL *)pv_attribute = !!GetPropW(hwnd, L"UseImmersiveDarkModeColors");
+        hr = S_OK;
+        break;
     default:
         FIXME("attribute %ld not implemented.\n", attribute);
         hr = E_NOTIMPL;

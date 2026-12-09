@@ -170,10 +170,28 @@ static void test_DwmFlush(void)
     ok(apc_count == 1, "got apc_count %d.\n", apc_count);
 }
 
+static void test_DWMWA_USE_IMMERSIVE_DARK_MODE(void)
+{
+    BOOL dark = TRUE;
+    HRESULT hr;
+    HWND hwnd;
+
+    hwnd = CreateWindowA("static", "", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, 0, 0, 0, NULL);
+    hr = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+    ok(hr == S_OK, "Got hr %#lx.\n", hr);
+    hr = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, 1);
+    ok(hr == E_INVALIDARG, "Got hr %#lx.\n", hr);
+    dark = FALSE;
+    hr = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+    ok(hr == S_OK, "Got hr %#lx.\n", hr);
+    DestroyWindow(hwnd);
+}
+
 START_TEST(dwmapi)
 {
     test_DwmIsCompositionEnabled();
     test_DwmGetCompositionTimingInfo();
     test_DWMWA_EXTENDED_FRAME_BOUNDS();
     test_DwmFlush();
+    test_DWMWA_USE_IMMERSIVE_DARK_MODE();
 }
