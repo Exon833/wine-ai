@@ -8611,6 +8611,7 @@ START_TEST(dxgi)
     run_on_d3d10(test_output_ownership);
     run_on_d3d10(test_cursor_clipping);
     run_on_d3d10(test_frame_latency_event);
+    run_on_d3d10(test_colour_space_support);
     run_on_d3d10(test_get_containing_output);
     run_on_d3d10(test_window_association);
     run_on_d3d10(test_default_fullscreen_target_output);
