@@ -1241,6 +1241,18 @@ static LPSTR escape(LPCWSTR arg)
     return utf8_string;
 }
 
+/* unix path of the running Wine, so that entries start this Wine and not whichever "wine" comes first in PATH */
+static const char *wine_loader(void)
+{
+    static char *loader;
+    WCHAR buf[MAX_PATH];
+    DWORD len;
+
+    if (!loader && (len = GetEnvironmentVariableW( L"WINELOADER", buf, ARRAY_SIZE(buf) )) && len < ARRAY_SIZE(buf))
+        loader = wine_get_unix_file_name( buf );
+    return loader ? loader : "wine";
+}
+
 static BOOL write_desktop_entry(const WCHAR *link, const WCHAR *location, const WCHAR *linkname,
                                 const WCHAR *path, const WCHAR *args, const WCHAR *descr,
                                 const WCHAR *workdir, const WCHAR *icon, const WCHAR *wmclass)
@@ -1276,7 +1288,7 @@ static BOOL write_desktop_entry(const WCHAR *link, const WCHAR *location, const 
         fprintf(file, "env \"WINEPREFIX=%s\" ", path);
         heap_free( path );
     }
-    fprintf(file, "wine \"%s\"", escape(path));
+    fprintf(file, "\"%s\" \"%s\"", wine_loader(), escape(path));
     if (args) fprintf(file, " \"%s\"", escape(args) );
     fputc( '\n', file );
     fprintf(file, "Type=Application\n");
@@ -2035,11 +2047,11 @@ static BOOL write_freedesktop_association_entry(const WCHAR *desktopPath, const 
         if (prefix)
         {
             char *path = wine_get_unix_file_name( prefix );
-            fprintf(desktop, "Exec=env \"WINEPREFIX=%s\" wine start ", path);
+            fprintf(desktop, "Exec=env \"WINEPREFIX=%s\" \"%s\" start ", path, wine_loader());
             heap_free( path );
         }
         else
-            fprintf(desktop, "Exec=wine start ");
+            fprintf(desktop, "Exec=\"%s\" start ", wine_loader());
         if (progId) /* file association */
             fprintf(desktop, "/ProgIDOpen \"%s\" %%f\n", escape(progId));
         else /* protocol association */
