@@ -2323,10 +2323,14 @@ static void add_runtimeclass_type_step1( type_t * );
 
 static void add_interface_type_step1( type_t *type )
 {
+    const typeref_list_t *require_list = type_iface_get_requires( type );
+    const typeref_t *require;
     const statement_t *stmt;
     type_t *class;
 
     create_typeref( type );
+
+    if (require_list) LIST_FOR_EACH_ENTRY( require, require_list, typeref_t, entry ) create_typeref( require->type );
 
     if ((class = type->details.iface->runtime_class)) add_runtimeclass_type_step1( class );
 
@@ -2651,11 +2655,13 @@ static void add_interface_type_step2( type_t *type )
         add_interfaceimpl_row( type->md.def, interface );
     }
 
+    /* add properties first, a propput may precede its propget */
+    STATEMENTS_FOR_EACH_FUNC( stmt, type_iface_get_stmts(type) ) add_property( NULL, type, stmt->u.var );
+
     STATEMENTS_FOR_EACH_FUNC( stmt, type_iface_get_stmts(type) )
     {
         const var_t *method = stmt->u.var;
 
-        add_property( NULL, type, method );
         add_event( NULL, type, method );
         add_method( NULL, type, method );
 
@@ -2813,6 +2819,9 @@ static void add_method_contract_attrs( const type_t *class, const type_t *iface,
     UINT parent, attr_type, value_size;
     BYTE value[MAX_NAME + sizeof(UINT) + 5];
     const attr_t *attr = get_attr( iface->attrs, ATTR_CONTRACT );
+
+    /* parameterized interface instances carry no attributes */
+    if (!attr) attr = get_attr( class->attrs, ATTR_CONTRACT );
 
     parent = has_customattribute( TABLE_METHODDEF, method->md.def );
     attr_type = customattribute_type( TABLE_MEMBERREF, attr->md_member );
@@ -3245,11 +3254,12 @@ static void add_static_interfaces( type_t *class )
 
         iface = value->u.var->declspec.type;
 
+        STATEMENTS_FOR_EACH_FUNC( stmt, type_iface_get_stmts(iface) ) add_property( class, iface, stmt->u.var );
+
         STATEMENTS_FOR_EACH_FUNC( stmt, type_iface_get_stmts(iface) )
         {
             const var_t *method = stmt->u.var;
 
-            add_property( class, iface, method );
             add_event( class, iface, method );
             add_method( class, iface, method );
             add_method_contract_attrs( class, iface, method->declspec.type );
