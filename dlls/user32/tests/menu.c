@@ -219,21 +219,23 @@ static LRESULT WINAPI uah_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lp
     return ret;
 }
 
-/* the menu bar takes the item height a window returns from the undocumented message 0x94 */
+/* the menu bar takes the item height a window returns from the undocumented message 0x94,
+ * which is only sent to windows with a caption */
 static void test_menu_bar_measure(void)
 {
+    static const DWORD styles[3] = {WS_OVERLAPPEDWINDOW, WS_OVERLAPPEDWINDOW, WS_POPUP | WS_THICKFRAME};
     WNDCLASSA wc = {0, uah_wnd_proc, 0, 0, NULL, NULL, NULL, NULL, NULL, "uah_test"};
     MENUBARINFO mbi = {sizeof(mbi)};
-    UINT heights[2], i;
+    UINT heights[3], i;
     HWND hwnd;
 
     RegisterClassA(&wc);
-    for (i = 0; i < 2; i++)
+    for (i = 0; i < 3; i++)
     {
         HMENU menu = CreateMenu();
         AppendMenuA(menu, MF_STRING, 1, "&File");
         uah_height = i ? 40 : 0;
-        hwnd = CreateWindowA("uah_test", NULL, WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 300, 300, NULL, menu, NULL, NULL);
+        hwnd = CreateWindowA("uah_test", NULL, styles[i] | WS_VISIBLE, 0, 0, 300, 300, NULL, menu, NULL, NULL);
         ok(GetMenuBarInfo(hwnd, OBJID_MENU, 0, &mbi), "GetMenuBarInfo failed %lu\n", GetLastError());
         heights[i] = mbi.rcBar.bottom - mbi.rcBar.top;
         DestroyWindow(hwnd);
@@ -241,6 +243,7 @@ static void test_menu_bar_measure(void)
     ok(heights[0] >= GetSystemMetrics(SM_CYMENU) - 1, "default height %u\n", heights[0]);
     todo_wine_if(sizeof(void *) == 4) /* not sent to WoW64 apps yet */
     ok(heights[1] >= 40, "measured height %u\n", heights[1]);
+    ok(heights[2] < 40, "height without caption %u\n", heights[2]);
     UnregisterClassA("uah_test", NULL);
 }
 

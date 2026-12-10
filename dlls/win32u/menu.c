@@ -2138,7 +2138,9 @@ static void calc_menu_item_size( HDC hdc, struct menu_item *item, HWND owner, IN
             item->rect.right  += rc.right - rc.left;
             item_height = max( item_height, txt_height );
             /* shortcut: lparam is not converted for 32-bit (WoW64) apps; add a wow64win thunk if one needs it */
-            if (owner && is_current_thread_window( owner ) && !NtCurrentTeb()->WowTebOffset)
+            /* Windows sends it only for the themed menu bar of a window with a caption */
+            if (owner && is_current_thread_window( owner ) && !NtCurrentTeb()->WowTebOffset &&
+                (get_window_long( owner, GWL_STYLE ) & WS_CAPTION) == WS_CAPTION)
             {
                 uah.mis.itemID = item->wID;
                 uah.mis.itemHeight = item_height;
