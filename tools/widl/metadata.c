@@ -141,8 +141,9 @@ static void write_headers( UINT image_size )
 
     put_data( &dos_header, sizeof(dos_header) );
 
-    image_size += nt_header.OptionalHeader.SizeOfHeaders + sizeof(section_header);
-    nt_header.OptionalHeader.SizeOfImage = (image_size + 0x1fff) & ~0x1fff;
+    /* the only section starts at SECTION_ALIGNMENT and holds everything past the file headers */
+    image_size += SECTION_ALIGNMENT - FILE_ALIGNMENT;
+    nt_header.OptionalHeader.SizeOfImage = (image_size + SECTION_ALIGNMENT - 1) & ~(SECTION_ALIGNMENT - 1);
 
     put_data( &nt_header, sizeof(nt_header) );
 
@@ -1183,7 +1184,7 @@ static void serialize_methodimpl_table( void )
 
     for (i = 0; i < tables[TABLE_METHODIMPL].count; i++)
     {
-        serialize_table_idx( row->class, row->class );
+        serialize_table_idx( row->class, TABLE_TYPEDEF );
         serialize_table_idx( row->body, methoddef_or_ref_to_table(row->body) );
         serialize_table_idx( row->declaration, methoddef_or_ref_to_table(row->declaration) );
         row++;
@@ -2862,7 +2863,7 @@ static UINT make_static_value( const expr_t *attr, BYTE *buf )
 
 static void add_static_attr_step1( const type_t *type )
 {
-    UINT assemblyref, scope, typeref, typeref_type, class, sig_size;
+    UINT assemblyref, scope, typeref, typeref_type, class, sig_size, memberref;
     BYTE sig[32];
     attr_t *attr;
 
@@ -2877,7 +2878,10 @@ static void add_static_attr_step1( const type_t *type )
 
     class = memberref_parent( TABLE_TYPEREF, typeref );
     sig_size = make_member_sig3( typedef_or_ref(TABLE_TYPEREF, typeref_type), sig );
-    attr->md_member = add_memberref_row( class, add_string(".ctor"), add_blob(sig, sig_size) );
+    memberref = add_memberref_row( class, add_string(".ctor"), add_blob(sig, sig_size) );
+
+    LIST_FOR_EACH_ENTRY( attr, type->attrs, attr_t, entry )
+        if (attr->type == ATTR_STATIC) attr->md_member = memberref;
 }
 
 static void add_static_attr_step2( const type_t *type )
@@ -3179,7 +3183,7 @@ static void add_composable_attr_step2( const type_t *type )
     if (type->attrs) LIST_FOR_EACH_ENTRY( attr, type->attrs, const attr_t, entry )
     {
         UINT parent, attr_type, value_size;
-        BYTE value[MAX_NAME + sizeof(UINT) * 2 + 6];
+        BYTE value[MAX_NAME * 2 + sizeof(UINT) * 2 + 6];
 
         if (attr->type != ATTR_COMPOSABLE) continue;
 
@@ -3561,7 +3565,6 @@ static void build_table_stream( const statement_list_t *stmts )
     static const GUID guid = { 0x9ddc04c6, 0x04ca, 0x04cc, { 0x52, 0x85, 0x4b, 0x50, 0xb2, 0x60, 0x1d, 0xa8 } };
     static const BYTE token[] = { 0xb7, 0x7a, 0x5c, 0x56, 0x19, 0x34, 0xe0, 0x89 };
     static const USHORT space = 0x20;
-    char *ptr;
     UINT i;
 
     add_string( "" );
@@ -3569,12 +3572,11 @@ static void build_table_stream( const statement_list_t *stmts )
     add_userstring( &space, sizeof(space) );
     add_blob( NULL, 0 );
 
-    assembly_name = xstrdup( metadata_name );
-    if ((ptr = strrchr( assembly_name, '.' ))) *ptr = 0;
+    assembly_name = get_basename_noext( metadata_name );
 
     add_typedef_row( 0, add_string("<Module>"), 0, 0, 1, 1 );
     add_assembly_row( add_string(assembly_name) );
-    add_module_row( add_string(metadata_name), add_guid(&guid) );
+    add_module_row( add_string(get_basename(metadata_name)), add_guid(&guid) );
     add_assemblyref_row( 0, add_blob(token, sizeof(token)), add_string("mscorlib") );
 
     build_tables( stmts );
