@@ -1351,6 +1351,8 @@ static struct region *clip_pixel_format_children( struct window *parent, struct 
     {
         if (!(ptr->style & WS_VISIBLE)) continue;
         if (ptr->ex_style & WS_EX_TRANSPARENT) continue;
+        /* layered children own their surface, they are composited over the parent client surface */
+        if (ptr->paint_flags & PAINT_HAS_SURFACE) continue;
 
         /* add the visible rect */
         set_region_rect( clip, &ptr->visible_rect );

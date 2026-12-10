@@ -415,6 +415,34 @@ static void x11drv_client_surface_update( struct client_surface *client )
     client_surface_update_offscreen( hwnd, surface );
 }
 
+/* composite layered child windows images over the presented client area, as the Windows compositor does */
+static void present_layered_children( HWND hwnd, struct x11drv_client_surface *surface, const RECT *rect_dst )
+{
+    UINT dpi = NtUserGetDpiForWindow( hwnd ), raw_dpi = NtUserGetWinMonitorDpi( hwnd, MDT_RAW_DPI );
+    HWND child;
+    RECT src, dst;
+
+    for (child = NtUserGetWindowRelative( hwnd, GW_CHILD ); child; child = NtUserGetWindowRelative( child, GW_HWNDNEXT ))
+    {
+        if (!(NtUserGetWindowLongW( child, GWL_STYLE ) & WS_VISIBLE)) continue;
+        if (!(NtUserGetWindowLongW( child, GWL_EXSTYLE ) & WS_EX_LAYERED)) continue;
+        /* SetLayeredWindowAttributes children still paint into the parent surface */
+        if (NtUserGetLayeredWindowAttributes( child, NULL, NULL, NULL )) continue;
+        if (!NtUserGetWindowRect( child, &src, dpi ) || !NtUserGetWindowRect( child, &dst, raw_dpi )) continue;
+        NtUserMapWindowPoints( 0, hwnd, (POINT *)&src, 2, dpi );
+        NtUserMapWindowPoints( 0, hwnd, (POINT *)&dst, 2, raw_dpi );
+        TRACE( "hwnd %p layered child %p src %s dst %s\n", hwnd, child, wine_dbgstr_rect( &src ), wine_dbgstr_rect( &dst ) );
+
+        /* the parent clip region excludes the child, restore the parent image below it first */
+        NtGdiExtSelectClipRgn( surface->hdc_dst, 0, RGN_COPY );
+        NtGdiIntersectClipRect( surface->hdc_dst, 0, 0, rect_dst->right - rect_dst->left, rect_dst->bottom - rect_dst->top );
+        NtGdiStretchBlt( surface->hdc_dst, dst.left, dst.top, dst.right - dst.left, dst.bottom - dst.top,
+                         surface->hdc_src, src.left, src.top, src.right - src.left, src.bottom - src.top, SRCCOPY, 0 );
+        blend_layered_window( child, surface->hdc_dst, &dst, src.right - src.left, src.bottom - src.top );
+    }
+    NtGdiExtSelectClipRgn( surface->hdc_dst, 0, RGN_COPY );
+}
+
 static void X11DRV_client_surface_present( struct client_surface *client, HDC hdc )
 {
     struct x11drv_client_surface *surface = impl_from_client_surface( client );
@@ -469,6 +497,7 @@ static void X11DRV_client_surface_present( struct client_surface *client, HDC hd
 
     NtGdiStretchBlt( surface->hdc_dst, 0, 0, rect_dst.right - rect_dst.left, rect_dst.bottom - rect_dst.top,
                      surface->hdc_src, 0, 0, surface->rect.right, surface->rect.bottom, SRCCOPY, 0 );
+    if (region) present_layered_children( hwnd, surface, &rect_dst );
     XFlush( gdi_display );
 
 done:

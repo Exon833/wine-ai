@@ -376,6 +376,53 @@ void client_surface_present( struct client_surface *surface )
     pthread_mutex_unlock( &surfaces_lock );
 }
 
+/* present again the last image of a window offscreen client surfaces */
+static void present_client_surfaces( HWND hwnd )
+{
+    struct client_surface *surface;
+    HDC hdc;
+
+    pthread_mutex_lock( &surfaces_lock );
+    LIST_FOR_EACH_ENTRY( surface, &client_surfaces, struct client_surface, entry )
+    {
+        if (surface->hwnd != hwnd || !surface->offscreen) continue;
+        TRACE( "re-presenting %s\n", debugstr_client_surface( surface ) );
+        if (!(hdc = NtUserGetDCEx( hwnd, 0, DCX_CACHE | DCX_USESTYLE ))) continue;
+        surface->funcs->present( surface, hdc );
+        NtUserReleaseDC( hwnd, hdc );
+    }
+    pthread_mutex_unlock( &surfaces_lock );
+}
+
+/* blend the image of a layered window own surface over a DC, for drivers compositing layered children;
+ * the window DC can't be used to read it, drawing through it to UpdateLayeredWindow windows is clipped */
+W32KAPI BOOL blend_layered_window( HWND hwnd, HDC hdc_dst, const RECT *dst, UINT width, UINT height )
+{
+    static const BLENDFUNCTION blend = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+    struct window_surface *surface = NULL;
+    BOOL ret = FALSE;
+    HDC hdc;
+    WND *win;
+
+    if (!(win = get_win_ptr( hwnd )) || win == WND_DESKTOP || win == WND_OTHER_PROCESS) return FALSE;
+    if ((surface = win->surface)) window_surface_add_ref( surface );
+    release_win_ptr( win );
+    if (!surface) return FALSE;
+
+    if (surface != &dummy_surface && (hdc = NtGdiCreateCompatibleDC( 0 )))
+    {
+        window_surface_lock( surface );
+        NtGdiSelectBitmap( hdc, surface->color_bitmap );
+        ret = NtGdiAlphaBlend( hdc_dst, dst->left, dst->top, dst->right - dst->left, dst->bottom - dst->top,
+                               hdc, 0, 0, width, height, *(DWORD *)&blend, 0 );
+        window_surface_unlock( surface );
+        NtGdiDeleteObjectApp( hdc );
+    }
+    TRACE( "hwnd %p surface %p dst %s ret %u\n", hwnd, surface, wine_dbgstr_rect( dst ), ret );
+    window_surface_release( surface );
+    return ret;
+}
+
 void client_surface_update( struct client_surface *surface )
 {
     pthread_mutex_lock( &surfaces_lock );
@@ -2255,6 +2302,8 @@ static BOOL apply_window_pos( HWND hwnd, HWND insert_after, UINT swp_flags, stru
     if (ret)
     {
         update_surface_region( surface_win );
+        /* a layered child owns its surface, the clip of the top-level surface changed too */
+        if (is_child && surface_win == hwnd) update_surface_region( toplevel );
         if (((swp_flags & SWP_AGG_NOPOSCHANGE) != SWP_AGG_NOPOSCHANGE) ||
             (swp_flags & (SWP_HIDEWINDOW | SWP_SHOWWINDOW | SWP_STATECHANGED | SWP_FRAMECHANGED)))
             invalidate_dce( win, &old_rects.window );
@@ -2646,6 +2695,9 @@ BOOL WINAPI NtUserUpdateLayeredWindow( HWND hwnd, HDC hdc_dst, const POINT *pts_
         user_driver->pUpdateLayeredWindow( hwnd, source_alpha, flags );
         window_surface_flush( surface );
     }
+
+    /* layered child windows are only shown composited over their parent client surface */
+    if (ret) present_client_surfaces( NtUserGetAncestor( hwnd, GA_PARENT ) );
 
 done:
     window_surface_release( surface );

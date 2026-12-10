@@ -325,6 +325,7 @@ W32KAPI void window_surface_set_layered( struct window_surface *surface, COLORRE
 W32KAPI void window_surface_flush( struct window_surface *surface );
 W32KAPI void window_surface_set_clip( struct window_surface *surface, HRGN clip_region );
 W32KAPI void window_surface_set_shape( struct window_surface *surface, HRGN shape_region );
+W32KAPI BOOL blend_layered_window( HWND hwnd, HDC hdc_dst, const RECT *dst, UINT width, UINT height );
 W32KAPI void window_surface_set_layered( struct window_surface *surface, COLORREF color_key, UINT alpha_bits, UINT alpha_mask );
 
 /* display manager interface, used to initialize display device registry data */

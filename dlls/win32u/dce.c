@@ -277,6 +277,14 @@ void create_window_surface( HWND hwnd, BOOL create_layered, const RECT *surface_
     UINT dpi = get_dpi_for_window( hwnd );
     RECT monitor_rect;
 
+    if (NtUserGetAncestor( hwnd, GA_PARENT ) != get_desktop_window())
+    {
+        /* layered child window: drivers only show top-level windows, keep the image offscreen
+         * so that it can be composited over the parent client surface when it is presented */
+        TRACE( "layered child %p, using offscreen surface\n", hwnd );
+        create_offscreen_window_surface( hwnd, surface_rect, window_surface );
+        return;
+    }
 
     monitor_rect = get_surface_rect( map_dpi_rect( *surface_rect, dpi, monitor_dpi ) );
     if ((driver_surface = get_driver_window_surface( *window_surface, monitor_dpi )))
