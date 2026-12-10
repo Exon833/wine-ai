@@ -3945,6 +3945,11 @@ LRESULT WINAPI NtUserDispatchMessage( const MSG *msg )
             case SYSTEM_TIMER_TRACK_MOUSE:
                 update_mouse_tracking_info( msg->hwnd );
                 return 0;
+
+            case SYSTEM_TIMER_CLIENT_SURFACE:
+                NtUserKillSystemTimer( msg->hwnd, SYSTEM_TIMER_CLIENT_SURFACE );
+                present_client_surfaces( msg->hwnd );
+                return 0;
         }
     }
 

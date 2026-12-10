@@ -374,10 +374,14 @@ void client_surface_present( struct client_surface *surface )
         if (hdc) NtUserReleaseDC( hwnd, hdc );
     }
     pthread_mutex_unlock( &surfaces_lock );
+
+    /* the presented image can reach the offscreen client window after the copy above (the X server
+     * completes presents asynchronously), copy it again once the presents stop */
+    if (hdc) NtUserSetSystemTimer( hwnd, SYSTEM_TIMER_CLIENT_SURFACE, 100 );
 }
 
 /* present again the last image of a window offscreen client surfaces */
-static void present_client_surfaces( HWND hwnd )
+void present_client_surfaces( HWND hwnd )
 {
     struct client_surface *surface;
     HDC hdc;
