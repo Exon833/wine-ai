@@ -337,7 +337,7 @@ NTSTATUS WINAPI NtQueryInformationToken( HANDLE token, TOKEN_INFORMATION_CLASS c
         sizeof(TOKEN_TYPE),  /* TokenType */
         sizeof(SECURITY_IMPERSONATION_LEVEL), /* TokenImpersonationLevel */
         sizeof(TOKEN_STATISTICS), /* TokenStatistics */
-        0,    /* TokenRestrictedSids */
+        sizeof(TOKEN_GROUPS), /* TokenRestrictedSids */
         sizeof(DWORD), /* TokenSessionId */
         0,    /* TokenGroupsAndPrivileges */
         0,    /* TokenSessionReference */
@@ -643,6 +643,78 @@ NTSTATUS WINAPI NtQueryInformationToken( HANDLE token, TOKEN_INFORMATION_CLASS c
             *(DWORD *)info = 0;
             break;
         }
+
+    case TokenGroupsAndPrivileges:
+    {
+        /* built from the user, group, privilege and statistics queries; the user's SID comes first */
+        TOKEN_GROUPS_AND_PRIVILEGES *result = info;
+        TOKEN_USER *user = NULL;
+        TOKEN_GROUPS *groups = NULL;
+        TOKEN_PRIVILEGES *privileges = NULL;
+        TOKEN_STATISTICS statistics;
+        ULONG user_size = 0, groups_size = 0, privileges_size = 0, sid_count, sids_size, i;
+        char *sid_data;
+
+        NtQueryInformationToken( token, TokenUser, NULL, 0, &user_size );
+        NtQueryInformationToken( token, TokenGroups, NULL, 0, &groups_size );
+        NtQueryInformationToken( token, TokenPrivileges, NULL, 0, &privileges_size );
+        if (!(user = malloc( user_size )) || !(groups = malloc( groups_size )) ||
+            !(privileges = malloc( privileges_size )))
+            status = STATUS_NO_MEMORY;
+        if (!status) status = NtQueryInformationToken( token, TokenUser, user, user_size, &user_size );
+        if (!status) status = NtQueryInformationToken( token, TokenGroups, groups, groups_size, &groups_size );
+        if (!status)
+            status = NtQueryInformationToken( token, TokenPrivileges, privileges, privileges_size, &privileges_size );
+        if (!status) status = NtQueryInformationToken( token, TokenStatistics, &statistics, sizeof(statistics), NULL );
+        if (!status)
+        {
+            sid_count = groups->GroupCount + 1;
+            sids_size = sid_count * sizeof(SID_AND_ATTRIBUTES);
+            for (i = 0; i < sid_count; i++)
+            {
+                SID *sid = i ? groups->Groups[i - 1].Sid : user->User.Sid;
+                sids_size += offsetof( SID, SubAuthority[sid->SubAuthorityCount] );
+            }
+            len = sizeof(*result) + sids_size + privileges->PrivilegeCount * sizeof(LUID_AND_ATTRIBUTES);
+            if (retlen) *retlen = len;
+            if (length < len) status = STATUS_BUFFER_TOO_SMALL;
+        }
+        if (!status)
+        {
+            result->SidCount = sid_count;
+            result->SidLength = sids_size;
+            result->Sids = (SID_AND_ATTRIBUTES *)(result + 1);
+            sid_data = (char *)(result->Sids + sid_count);
+            for (i = 0; i < sid_count; i++)
+            {
+                SID_AND_ATTRIBUTES *source = i ? &groups->Groups[i - 1] : &user->User;
+                SID *sid = source->Sid;
+                ULONG sid_size = offsetof( SID, SubAuthority[sid->SubAuthorityCount] );
+
+                memcpy( sid_data, sid, sid_size );
+                result->Sids[i].Sid = sid_data;
+                result->Sids[i].Attributes = source->Attributes;
+                sid_data += sid_size;
+            }
+            result->RestrictedSidCount = 0;   /* see TokenRestrictedSids */
+            result->RestrictedSidLength = 0;
+            result->RestrictedSids = NULL;
+            result->PrivilegeCount = privileges->PrivilegeCount;
+            result->PrivilegeLength = privileges->PrivilegeCount * sizeof(LUID_AND_ATTRIBUTES);
+            result->Privileges = (LUID_AND_ATTRIBUTES *)sid_data;   /* SIDs are DWORD multiples: aligned */
+            memcpy( result->Privileges, privileges->Privileges, result->PrivilegeLength );
+            result->AuthenticationId = statistics.AuthenticationId;
+        }
+        free( user );
+        free( groups );
+        free( privileges );
+        break;
+    }
+
+    case TokenRestrictedSids:
+        /* tokens never carry restricting SIDs (NtFilterToken ignores them), so the list is empty */
+        ((TOKEN_GROUPS *)info)->GroupCount = 0;
+        break;
 
     case TokenLinkedToken:
         SERVER_START_REQ( create_linked_token )
