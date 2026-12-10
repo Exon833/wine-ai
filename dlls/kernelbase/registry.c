@@ -499,6 +499,71 @@ static inline HKEY get_special_root_hkey( HKEY hkey )
     }
 }
 
+/* HKEY_CLASSES_ROOT is a view of HKLM\Software\Classes and the per-user HKCU\Software\Classes.
+ * shortcut: per-user classes are only used for keys missing from HKLM (Windows lets HKCU win),
+ * and only below the predefined handle; upgrade to merged handles if apps need more. */
+static HKEY open_user_classes(void)
+{
+    UNICODE_STRING name = RTL_CONSTANT_STRING( L"Software\\Classes" );
+    OBJECT_ATTRIBUTES attr;
+    HANDLE ret;
+
+    InitializeObjectAttributes( &attr, &name, 0, get_special_root_hkey( HKEY_CURRENT_USER ), NULL );
+    if (NtOpenKeyEx( &ret, MAXIMUM_ALLOWED, &attr, 0 )) return 0;
+    return ret;
+}
+
+static NTSTATUS open_user_class( HKEY *retkey, UNICODE_STRING name, DWORD options, ACCESS_MASK access )
+{
+    HKEY user_classes = open_user_classes();
+    NTSTATUS status;
+
+    if (!user_classes) return STATUS_OBJECT_NAME_NOT_FOUND;
+    TRACE( "trying %s in the user's classes\n", debugstr_wn( name.Buffer, name.Length / sizeof(WCHAR) ) );
+    status = open_key( retkey, user_classes, &name, options, access, FALSE );
+    NtClose( user_classes );
+    return status;
+}
+
+/* enumerate a key; below HKEY_CLASSES_ROOT the machine classes are followed by the per-user ones they lack */
+static NTSTATUS enum_key( BOOL classes_root, HKEY hkey, DWORD index, KEY_INFORMATION_CLASS info_class,
+                          void *info, DWORD len, DWORD *total )
+{
+    char buffer[sizeof(KEY_BASIC_INFORMATION) + 256 * sizeof(WCHAR)]; /* key names are at most 255 chars */
+    KEY_BASIC_INFORMATION *basic = (KEY_BASIC_INFORMATION *)buffer;
+    KEY_FULL_INFORMATION full;
+    OBJECT_ATTRIBUTES attr;
+    UNICODE_STRING name;
+    HANDLE user_classes, machine_key;
+    NTSTATUS status = NtEnumerateKey( hkey, index, info_class, info, len, total );
+    DWORD size, i;
+
+    if (status != STATUS_NO_MORE_ENTRIES || !classes_root) return status;
+    status = NtQueryKey( hkey, KeyFullInformation, &full, sizeof(full), &size );
+    if (status && status != STATUS_BUFFER_OVERFLOW) return STATUS_NO_MORE_ENTRIES;
+    if (!(user_classes = open_user_classes())) return STATUS_NO_MORE_ENTRIES;
+
+    index -= full.SubKeys;
+    for (i = 0; !(status = NtEnumerateKey( user_classes, i, KeyBasicInformation, buffer, sizeof(buffer), &size )); i++)
+    {
+        name.Buffer = basic->Name;
+        name.Length = name.MaximumLength = basic->NameLength;
+        InitializeObjectAttributes( &attr, &name, OBJ_CASE_INSENSITIVE, hkey, NULL );
+        if (!NtOpenKeyEx( &machine_key, MAXIMUM_ALLOWED, &attr, 0 ))
+        {
+            NtClose( machine_key );
+            continue;
+        }
+        if (!index--)
+        {
+            status = NtEnumerateKey( user_classes, i, info_class, info, len, total );
+            break;
+        }
+    }
+    NtClose( user_classes );
+    return status;
+}
+
 static BOOL is_perf_key( HKEY key )
 {
     return HandleToUlong(key) == HandleToUlong(HKEY_PERFORMANCE_DATA)
@@ -644,7 +709,9 @@ LSTATUS WINAPI DECLSPEC_HOTPATCH RegCreateKeyExA( HKEY hkey, LPCSTR name, DWORD 
  */
 LSTATUS WINAPI DECLSPEC_HOTPATCH RegOpenKeyExW( HKEY hkey, LPCWSTR name, DWORD options, REGSAM access, PHKEY retkey )
 {
-    UNICODE_STRING nameW;
+    BOOL classes_root = HandleToUlong(hkey) == HandleToUlong(HKEY_CLASSES_ROOT);
+    UNICODE_STRING nameW, user_nameW;
+    NTSTATUS status;
 
     if (retkey && (!name || !name[0]) &&
         (HandleToUlong(hkey) >= HandleToUlong(HKEY_SPECIAL_ROOT_FIRST)) &&
@@ -655,14 +722,18 @@ LSTATUS WINAPI DECLSPEC_HOTPATCH RegOpenKeyExW( HKEY hkey, LPCWSTR name, DWORD o
     }
 
     /* NT+ allows beginning backslash for HKEY_CLASSES_ROOT */
-    if (HandleToUlong(hkey) == HandleToUlong(HKEY_CLASSES_ROOT) && name && *name == '\\') name++;
+    if (classes_root && name && *name == '\\') name++;
 
     if (!retkey) return ERROR_INVALID_PARAMETER;
     *retkey = NULL;
     if (!(hkey = get_special_root_hkey( hkey ))) return ERROR_INVALID_HANDLE;
 
     RtlInitUnicodeString( &nameW, name );
-    return RtlNtStatusToDosError( open_key( retkey, hkey, &nameW, options, access, FALSE ) );
+    user_nameW = nameW;
+    status = open_key( retkey, hkey, &nameW, options, access, FALSE );
+    if (status == STATUS_OBJECT_NAME_NOT_FOUND && classes_root)
+        status = open_user_class( retkey, user_nameW, options, access );
+    return RtlNtStatusToDosError( status );
 }
 
 
@@ -688,6 +759,7 @@ LSTATUS WINAPI DECLSPEC_HOTPATCH RegOpenKeyExW( HKEY hkey, LPCWSTR name, DWORD o
  */
 LSTATUS WINAPI DECLSPEC_HOTPATCH RegOpenKeyExA( HKEY hkey, LPCSTR name, DWORD options, REGSAM access, PHKEY retkey )
 {
+    BOOL classes_root = HandleToUlong(hkey) == HandleToUlong(HKEY_CLASSES_ROOT);
     STRING nameA;
     NTSTATUS status;
 
@@ -703,7 +775,7 @@ LSTATUS WINAPI DECLSPEC_HOTPATCH RegOpenKeyExA( HKEY hkey, LPCSTR name, DWORD op
     else
     {
         /* NT+ allows beginning backslash for HKEY_CLASSES_ROOT */
-        if (HandleToUlong(hkey) == HandleToUlong(HKEY_CLASSES_ROOT) && name && *name == '\\') name++;
+        if (classes_root && name && *name == '\\') name++;
     }
 
     if (!(hkey = get_special_root_hkey( hkey ))) return ERROR_INVALID_HANDLE;
@@ -714,6 +786,8 @@ LSTATUS WINAPI DECLSPEC_HOTPATCH RegOpenKeyExA( HKEY hkey, LPCSTR name, DWORD op
     {
         UNICODE_STRING nameW = NtCurrentTeb()->StaticUnicodeString;
         status = open_key( retkey, hkey, &nameW, options, access, FALSE );
+        if (status == STATUS_OBJECT_NAME_NOT_FOUND && classes_root)
+            status = open_user_class( retkey, NtCurrentTeb()->StaticUnicodeString, options, access );
     }
     return RtlNtStatusToDosError( status );
 }
@@ -806,14 +880,16 @@ LSTATUS WINAPI RegEnumKeyExW( HKEY hkey, DWORD index, LPWSTR name, LPDWORD name_
     char buffer[256], *buf_ptr = buffer;
     KEY_NODE_INFORMATION *info = (KEY_NODE_INFORMATION *)buffer;
     DWORD total_size;
+    BOOL classes_root;
 
     TRACE( "(%p,%ld,%p,%p(%lu),%p,%p,%p,%p)\n", hkey, index, name, name_len,
            name_len ? *name_len : 0, reserved, class, class_len, ft );
 
     if (reserved) return ERROR_INVALID_PARAMETER;
+    classes_root = HandleToUlong(hkey) == HandleToUlong(HKEY_CLASSES_ROOT);
     if (!(hkey = get_special_root_hkey( hkey ))) return ERROR_INVALID_HANDLE;
 
-    status = NtEnumerateKey( hkey, index, KeyNodeInformation,
+    status = enum_key( classes_root, hkey, index, KeyNodeInformation,
                              buffer, sizeof(buffer), &total_size );
 
     while (status == STATUS_BUFFER_OVERFLOW)
@@ -823,7 +899,7 @@ LSTATUS WINAPI RegEnumKeyExW( HKEY hkey, DWORD index, LPWSTR name, LPDWORD name_
         if (!(buf_ptr = HeapAlloc( GetProcessHeap(), 0, total_size )))
             return ERROR_NOT_ENOUGH_MEMORY;
         info = (KEY_NODE_INFORMATION *)buf_ptr;
-        status = NtEnumerateKey( hkey, index, KeyNodeInformation,
+        status = enum_key( classes_root, hkey, index, KeyNodeInformation,
                                  buf_ptr, total_size, &total_size );
     }
 
@@ -870,14 +946,16 @@ LSTATUS WINAPI RegEnumKeyExA( HKEY hkey, DWORD index, LPSTR name, LPDWORD name_l
     char buffer[256], *buf_ptr = buffer;
     KEY_NODE_INFORMATION *info = (KEY_NODE_INFORMATION *)buffer;
     DWORD total_size;
+    BOOL classes_root;
 
     TRACE( "(%p,%ld,%p,%p(%lu),%p,%p,%p,%p)\n", hkey, index, name, name_len,
            name_len ? *name_len : 0, reserved, class, class_len, ft );
 
     if (reserved) return ERROR_INVALID_PARAMETER;
+    classes_root = HandleToUlong(hkey) == HandleToUlong(HKEY_CLASSES_ROOT);
     if (!(hkey = get_special_root_hkey( hkey ))) return ERROR_INVALID_HANDLE;
 
-    status = NtEnumerateKey( hkey, index, KeyNodeInformation,
+    status = enum_key( classes_root, hkey, index, KeyNodeInformation,
                              buffer, sizeof(buffer), &total_size );
 
     while (status == STATUS_BUFFER_OVERFLOW)
@@ -887,7 +965,7 @@ LSTATUS WINAPI RegEnumKeyExA( HKEY hkey, DWORD index, LPSTR name, LPDWORD name_l
         if (!(buf_ptr = HeapAlloc( GetProcessHeap(), 0, total_size )))
             return ERROR_NOT_ENOUGH_MEMORY;
         info = (KEY_NODE_INFORMATION *)buf_ptr;
-        status = NtEnumerateKey( hkey, index, KeyNodeInformation,
+        status = enum_key( classes_root, hkey, index, KeyNodeInformation,
                                  buf_ptr, total_size, &total_size );
     }
 

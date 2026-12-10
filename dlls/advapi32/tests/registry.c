@@ -3383,9 +3383,10 @@ static void test_redirection(void)
 static void test_classesroot(void)
 {
     HKEY hkey, hklm, hkcr, hkeysub1, hklmsub1, hkcrsub1, hklmsub2, hkcrsub2;
-    DWORD size = 8;
+    DWORD size = 8, i;
     DWORD type = REG_SZ;
     static CHAR buffer[8];
+    char name[MAX_PATH];
     LONG res;
 
     /* create a key in the user's classes */
@@ -3406,9 +3407,9 @@ static void test_classesroot(void)
     /* try to open that key in hkcr */
     res = RegOpenKeyExA( HKEY_CLASSES_ROOT, "WineTestCls", 0,
                          KEY_QUERY_VALUE|KEY_SET_VALUE, &hkcr );
-    todo_wine ok(res == ERROR_SUCCESS ||
-                 broken(res == ERROR_FILE_NOT_FOUND /* WinNT */),
-                 "test key not found in hkcr: %ld\n", res);
+    ok(res == ERROR_SUCCESS ||
+       broken(res == ERROR_FILE_NOT_FOUND /* WinNT */),
+       "test key not found in hkcr: %ld\n", res);
     if (res)
     {
         skip("HKCR key merging not supported\n");
@@ -3418,6 +3419,11 @@ static void test_classesroot(void)
     }
 
     todo_wine ok(IS_HKCR(hkcr), "hkcr mask not set in %p\n", hkcr);
+
+    /* the user's class is enumerated in hkcr */
+    for (i = 0; !(res = RegEnumKeyA( HKEY_CLASSES_ROOT, i, name, sizeof(name) )); i++)
+        if (!strcmp( name, "WineTestCls" )) break;
+    ok(res == ERROR_SUCCESS, "test key not enumerated in hkcr: %ld\n", res);
 
     /* set a value in user's classes */
     res = RegSetValueExA(hkey, "val1", 0, REG_SZ, (const BYTE *)"user", sizeof("user"));
@@ -3481,7 +3487,7 @@ static void test_classesroot(void)
                          KEY_QUERY_VALUE|KEY_SET_VALUE, &hkcr );
     ok(res == ERROR_SUCCESS,
        "test key not found in hkcr: %ld\n", res);
-    ok(IS_HKCR(hkcr), "hkcr mask not set in %p\n", hkcr);
+    todo_wine ok(IS_HKCR(hkcr), "hkcr mask not set in %p\n", hkcr);
     if (res)
     {
         delete_key( hklm );
@@ -3516,7 +3522,7 @@ static void test_classesroot(void)
                          KEY_QUERY_VALUE|KEY_SET_VALUE, &hkcr );
     ok(res == ERROR_SUCCESS,
        "test key not found in hkcr: %ld\n", res);
-    ok(IS_HKCR(hkcr), "hkcr mask not set in %p\n", hkcr);
+    todo_wine ok(IS_HKCR(hkcr), "hkcr mask not set in %p\n", hkcr);
 
     /* set a value in user's classes */
     res = RegSetValueExA(hkey, "val2", 0, REG_SZ, (const BYTE *)"user", sizeof("user"));
@@ -3525,7 +3531,7 @@ static void test_classesroot(void)
     /* try to find the value in hkcr */
     res = RegQueryValueExA(hkcr, "val2", NULL, &type, (LPBYTE)buffer, &size);
     ok(res == ERROR_SUCCESS, "RegQueryValueExA failed: %ld\n", res);
-    ok(!strcmp( buffer, "user" ), "value set to '%s'\n", buffer );
+    todo_wine ok(!strcmp( buffer, "user" ), "value set to '%s'\n", buffer );
 
     /* modify the value in hklm */
     res = RegSetValueExA(hklm, "val2", 0, REG_SZ, (const BYTE *)"hklm", sizeof("hklm"));
@@ -3534,7 +3540,7 @@ static void test_classesroot(void)
     /* check that the value is not overwritten in hkcr or user's classes */
     res = RegQueryValueExA(hkcr, "val2", NULL, &type, (LPBYTE)buffer, &size);
     ok(res == ERROR_SUCCESS, "RegQueryValueExA failed: %ld\n", res);
-    ok(!strcmp( buffer, "user" ), "value set to '%s'\n", buffer );
+    todo_wine ok(!strcmp( buffer, "user" ), "value set to '%s'\n", buffer );
     res = RegQueryValueExA(hkey, "val2", NULL, &type, (LPBYTE)buffer, &size);
     ok(res == ERROR_SUCCESS, "RegQueryValueExA failed: %ld, GLE=%lx\n", res, GetLastError());
     ok(!strcmp( buffer, "user" ), "value set to '%s'\n", buffer );
@@ -3549,7 +3555,7 @@ static void test_classesroot(void)
     ok(!strcmp( buffer, "hkcr" ), "value set to '%s'\n", buffer );
     res = RegQueryValueExA(hkey, "val2", NULL, &type, (LPBYTE)buffer, &size);
     ok(res == ERROR_SUCCESS, "RegQueryValueExA failed: %ld, GLE=%lx\n", res, GetLastError());
-    ok(!strcmp( buffer, "hkcr" ), "value set to '%s'\n", buffer );
+    todo_wine ok(!strcmp( buffer, "hkcr" ), "value set to '%s'\n", buffer );
 
     /* create a subkey in hklm */
     if (RegCreateKeyExA( hklm, "subkey1", 0, NULL, 0,
@@ -3558,7 +3564,7 @@ static void test_classesroot(void)
     /* try to open that subkey in hkcr */
     res = RegOpenKeyExA( hkcr, "subkey1", 0, KEY_QUERY_VALUE|KEY_SET_VALUE, &hkcrsub1 );
     ok(res == ERROR_SUCCESS, "test key not found in hkcr: %ld\n", res);
-    ok(IS_HKCR(hkcrsub1), "hkcr mask not set in %p\n", hkcrsub1);
+    todo_wine ok(IS_HKCR(hkcrsub1), "hkcr mask not set in %p\n", hkcrsub1);
 
     /* set a value in hklm classes */
     res = RegSetValueExA(hklmsub1, "subval1", 0, REG_SZ, (const BYTE *)"hklm", sizeof("hklm"));
@@ -3590,7 +3596,7 @@ static void test_classesroot(void)
     /* try to find the value in hkcr */
     res = RegQueryValueExA(hkcrsub1, "subval1", NULL, &type, (LPBYTE)buffer, &size);
     ok(res == ERROR_SUCCESS, "RegQueryValueExA failed: %ld\n", res);
-    ok(!strcmp( buffer, "user" ), "value set to '%s'\n", buffer );
+    todo_wine ok(!strcmp( buffer, "user" ), "value set to '%s'\n", buffer );
 
     /* modify the value in hklm */
     res = RegSetValueExA(hklmsub1, "subval1", 0, REG_SZ, (const BYTE *)"hklm", sizeof("hklm"));
@@ -3599,7 +3605,7 @@ static void test_classesroot(void)
     /* check that the value is not overwritten in hkcr or user's classes */
     res = RegQueryValueExA(hkcrsub1, "subval1", NULL, &type, (LPBYTE)buffer, &size);
     ok(res == ERROR_SUCCESS, "RegQueryValueExA failed: %ld\n", res);
-    ok(!strcmp( buffer, "user" ), "value set to '%s'\n", buffer );
+    todo_wine ok(!strcmp( buffer, "user" ), "value set to '%s'\n", buffer );
     res = RegQueryValueExA(hkeysub1, "subval1", NULL, &type, (LPBYTE)buffer, &size);
     ok(res == ERROR_SUCCESS, "RegQueryValueExA failed: %ld, GLE=%lx\n", res, GetLastError());
     ok(!strcmp( buffer, "user" ), "value set to '%s'\n", buffer );
@@ -3611,15 +3617,15 @@ static void test_classesroot(void)
     /* check that the value is not overwritten in hklm, but in user's classes */
     res = RegQueryValueExA(hklmsub1, "subval1", NULL, &type, (LPBYTE)buffer, &size);
     ok(res == ERROR_SUCCESS, "RegQueryValueExA failed: %ld\n", res);
-    ok(!strcmp( buffer, "hklm" ), "value set to '%s'\n", buffer );
+    todo_wine ok(!strcmp( buffer, "hklm" ), "value set to '%s'\n", buffer );
     res = RegQueryValueExA(hkeysub1, "subval1", NULL, &type, (LPBYTE)buffer, &size);
     ok(res == ERROR_SUCCESS, "RegQueryValueExA failed: %ld, GLE=%lx\n", res, GetLastError());
-    ok(!strcmp( buffer, "hkcr" ), "value set to '%s'\n", buffer );
+    todo_wine ok(!strcmp( buffer, "hkcr" ), "value set to '%s'\n", buffer );
 
     /* new subkey in hkcr */
     if (RegCreateKeyExA( hkcr, "subkey2", 0, NULL, 0,
                          KEY_QUERY_VALUE|KEY_SET_VALUE, NULL, &hkcrsub2, NULL )) return;
-    ok(IS_HKCR(hkcrsub2), "hkcr mask not set in %p\n", hkcrsub2);
+    todo_wine ok(IS_HKCR(hkcrsub2), "hkcr mask not set in %p\n", hkcrsub2);
     res = RegSetValueExA(hkcrsub2, "subval1", 0, REG_SZ, (const BYTE *)"hkcr", sizeof("hkcr"));
     ok(res == ERROR_SUCCESS, "RegSetValueExA failed: %ld, GLE=%lx\n", res, GetLastError());
 
@@ -3646,14 +3652,14 @@ static void test_classesroot(void)
 
     /* confirm key was removed in hkey but not hklm */
     res = RegOpenKeyExA(hkey, "subkey1", 0, KEY_READ, &hkeysub1);
-    ok(res == ERROR_FILE_NOT_FOUND, "test key found in user's classes: %ld\n", res);
+    todo_wine ok(res == ERROR_FILE_NOT_FOUND, "test key found in user's classes: %ld\n", res);
     res = RegOpenKeyExA(hklm, "subkey1", 0, KEY_READ, &hklmsub1);
-    ok(res == ERROR_SUCCESS, "test key not found in hklm: %ld\n", res);
+    todo_wine ok(res == ERROR_SUCCESS, "test key not found in hklm: %ld\n", res);
     ok(!IS_HKCR(hklmsub1), "hkcr mask set in %p\n", hklmsub1);
 
     /* delete subkey1 from hkcr again (which should now point at hklm) */
     res = RegDeleteKeyA(hkcr, "subkey1");
-    ok(res == ERROR_SUCCESS, "RegDeleteKey failed: %ld\n", res);
+    todo_wine ok(res == ERROR_SUCCESS, "RegDeleteKey failed: %ld\n", res);
 
     /* confirm hkey was removed in hklm */
     RegCloseKey( hklmsub1 );
@@ -3702,9 +3708,9 @@ static void test_classesroot_enum(void)
     }
 
     res = RegOpenKeyA( HKEY_CLASSES_ROOT, "WineTestCls", &hkcr );
-    todo_wine ok(res == ERROR_SUCCESS ||
-                 broken(res == ERROR_FILE_NOT_FOUND /* WinNT */),
-                 "test key not found in hkcr: %ld\n", res);
+    ok(res == ERROR_SUCCESS ||
+       broken(res == ERROR_FILE_NOT_FOUND /* WinNT */),
+       "test key not found in hkcr: %ld\n", res);
     if (res)
     {
         skip("HKCR key merging not supported\n");
@@ -3785,8 +3791,8 @@ static void test_classesroot_enum(void)
     ok(!strcmp( buffer, "Y" ), "expected 'Y', got '%s'\n", buffer);
     size = sizeof(buffer);
     res = RegEnumValueA( hkcr, 2, buffer, &size, NULL, NULL, NULL, NULL );
-    ok(res == ERROR_SUCCESS, "RegEnumValueA failed: %ld\n", res );
-    ok(!strcmp( buffer, "Z" ), "expected 'Z', got '%s'\n", buffer);
+    todo_wine ok(res == ERROR_SUCCESS, "RegEnumValueA failed: %ld\n", res );
+    todo_wine ok(!strcmp( buffer, "Z" ), "expected 'Z', got '%s'\n", buffer);
     size = sizeof(buffer);
     res = RegEnumValueA( hkcr, 3, buffer, &size, NULL, NULL, NULL, NULL );
     ok(res == ERROR_NO_MORE_ITEMS, "expected ERROR_NO_MORE_ITEMS, got %ld\n", res );
@@ -3798,8 +3804,8 @@ static void test_classesroot_enum(void)
     ok(res == ERROR_SUCCESS, "RegEnumKey failed: %ld\n", res );
     ok(!strcmp( buffer, "B" ), "expected 'B', got '%s'\n", buffer);
     res = RegEnumKeyA( hkcr, 2, buffer, size );
-    ok(res == ERROR_SUCCESS, "RegEnumKey failed: %ld\n", res );
-    ok(!strcmp( buffer, "C" ), "expected 'C', got '%s'\n", buffer);
+    todo_wine ok(res == ERROR_SUCCESS, "RegEnumKey failed: %ld\n", res );
+    todo_wine ok(!strcmp( buffer, "C" ), "expected 'C', got '%s'\n", buffer);
     res = RegEnumKeyA( hkcr, 3, buffer, size );
     ok(res == ERROR_NO_MORE_ITEMS, "expected ERROR_NO_MORE_ITEMS, got %ld\n", res );
 
