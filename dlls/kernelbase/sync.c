@@ -1607,6 +1607,8 @@ BOOL WINAPI DECLSPEC_HOTPATCH PeekNamedPipe( HANDLE pipe, LPVOID out_buffer, DWO
     }
     else SetLastError( RtlNtStatusToDosError(status) );
 
+    TRACE( "%p %lu -> status %#lx avail %lu message %lu\n", pipe, size, status,
+           status ? 0 : buffer->ReadDataAvailable, status ? 0 : buffer->MessageLength );
     if (buffer != &local_buffer) HeapFree( GetProcessHeap(), 0, buffer );
     return !status;
 }
