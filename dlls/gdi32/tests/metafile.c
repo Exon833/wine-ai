@@ -11406,12 +11406,91 @@ static void test_mf_SetLayout(void)
     DeleteMetaFile(mf);
 }
 
+/* Records a text in GM_COMPATIBLE mode (the default), plays the metafile through a world
+ * transform and returns the rectangle its pixels cover (right < left when nothing was drawn). */
+static RECT get_played_text_ink(const char *text, const XFORM *xform)
+{
+    RECT bitmap_rect = { 0, 0, 200, 200 }, ink = { 200, 200, -1, -1 }, play_rect;
+    HDC screen_dc = GetDC(0), metafile_dc, bitmap_dc;
+    ENHMETAHEADER header;
+    HENHMETAFILE metafile;
+    HBITMAP bitmap;
+    LOGFONTA lf;
+    HFONT font;
+    BOOL ret;
+    int x, y;
+
+    memset(&lf, 0, sizeof(lf));
+    lf.lfHeight = -30;
+    lstrcpyA(lf.lfFaceName, "Tahoma");
+    font = CreateFontIndirectA(&lf);
+
+    metafile_dc = CreateEnhMetaFileA(screen_dc, NULL, NULL, NULL);
+    ok(metafile_dc != 0, "CreateEnhMetaFileA error %ld\n", GetLastError());
+    SelectObject(metafile_dc, font);
+    ret = ExtTextOutA(metafile_dc, 0, 0, 0, NULL, text, strlen(text), NULL);
+    ok(ret, "ExtTextOutA error %ld\n", GetLastError());
+    metafile = CloseEnhMetaFile(metafile_dc);
+    ok(metafile != 0, "CloseEnhMetaFile error %ld\n", GetLastError());
+    GetEnhMetaFileHeader(metafile, sizeof(header), &header);
+    SetRect(&play_rect, header.rclBounds.left, header.rclBounds.top, header.rclBounds.right, header.rclBounds.bottom);
+
+    bitmap_dc = CreateCompatibleDC(screen_dc);
+    bitmap = CreateCompatibleBitmap(screen_dc, bitmap_rect.right, bitmap_rect.bottom);
+    SelectObject(bitmap_dc, bitmap);
+    FillRect(bitmap_dc, &bitmap_rect, GetStockObject(WHITE_BRUSH));
+    SetGraphicsMode(bitmap_dc, GM_ADVANCED);
+    ret = SetWorldTransform(bitmap_dc, xform);
+    ok(ret, "SetWorldTransform error %ld\n", GetLastError());
+    ret = PlayEnhMetaFile(bitmap_dc, metafile, &play_rect);
+    ok(ret, "PlayEnhMetaFile error %ld\n", GetLastError());
+    ModifyWorldTransform(bitmap_dc, NULL, MWT_IDENTITY);
+
+    for (y = 0; y < bitmap_rect.bottom; y++)
+        for (x = 0; x < bitmap_rect.right; x++)
+            if (GetPixel(bitmap_dc, x, y) != RGB(255, 255, 255))
+            {
+                ink.left = min(ink.left, x); ink.right = max(ink.right, x);
+                ink.top = min(ink.top, y); ink.bottom = max(ink.bottom, y);
+            }
+
+    DeleteDC(bitmap_dc);
+    DeleteObject(bitmap);
+    DeleteObject(font);
+    DeleteEnhMetaFile(metafile);
+    ReleaseDC(0, screen_dc);
+    return ink;
+}
+
+/* Text recorded in GM_COMPATIBLE mode changes with the picture when the metafile is played through
+ * a world transform that rotates or stretches: it must not disappear or keep its width. */
+static void test_emf_compatible_text_transformed(void)
+{
+    static const XFORM unchanged = { 1.0f, 0.0f, 0.0f, 1.0f, 20.0f, 20.0f };
+    static const XFORM quarter_turn = { 0.0f, 1.0f, -1.0f, 0.0f, 150.0f, 20.0f };
+    static const XFORM half_width = { 0.5f, 0.0f, 0.0f, 1.0f, 20.0f, 20.0f };
+    RECT ink, narrow_ink;
+
+    ink = get_played_text_ink("IIIIIIIIII", &unchanged);
+    ok(ink.right - ink.left > 2 * (ink.bottom - ink.top), "the text is not a wide line: it covers %s\n", wine_dbgstr_rect(&ink));
+    ink = get_played_text_ink("IIIIIIIIII", &quarter_turn);
+    ok(ink.right >= ink.left, "the turned text was not drawn\n");
+    ok(ink.bottom - ink.top > 2 * (ink.right - ink.left), "the text did not turn: it covers %s\n", wine_dbgstr_rect(&ink));
+
+    ink = get_played_text_ink("W", &unchanged);
+    narrow_ink = get_played_text_ink("W", &half_width);
+    ok(narrow_ink.right >= narrow_ink.left, "the narrowed text was not drawn\n");
+    ok(4 * (narrow_ink.right - narrow_ink.left) < 3 * (ink.right - ink.left), "the letter kept its width: %s, unchanged %s\n",
+       wine_dbgstr_rect(&narrow_ink), wine_dbgstr_rect(&ink));
+}
+
 START_TEST(metafile)
 {
     init_function_pointers();
 
     /* For enhanced metafiles (enhmfdrv) */
     test_ExtTextOut();
+    test_emf_compatible_text_transformed();
     test_ExtTextOutScale();
     test_SaveDC();
     test_emf_AlphaBlend();

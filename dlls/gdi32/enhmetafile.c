@@ -777,6 +777,25 @@ static HGDIOBJ get_object_handle(HANDLETABLE *handletable, UINT handles, DWORD i
     return handletable->objectHandle[i];
 }
 
+/* Sets the graphics mode a text record was recorded in and returns the previous one.
+ * GM_COMPATIBLE text only scales its height with the transform, so under a playback world
+ * transform that rotates, shears or stretches it would shrink (to nothing at 90 degrees) or
+ * overlap its own glyphs. Such text keeps GM_ADVANCED to change with the rest of the picture;
+ * flips keep GM_COMPATIBLE, whose text stays right side up. */
+static int set_text_graphics_mode( HDC hdc, DWORD recorded_mode )
+{
+    XFORM xform;
+
+    if (recorded_mode == GM_COMPATIBLE && GetGraphicsMode( hdc ) == GM_ADVANCED &&
+        GetWorldTransform( hdc, &xform ) && (xform.eM12 || xform.eM21 ||
+        (xform.eM11 > 0 && xform.eM22 > 0 && xform.eM11 != xform.eM22)))
+    {
+        TRACE( "keeping GM_ADVANCED for transform %f %f %f %f\n", xform.eM11, xform.eM12, xform.eM21, xform.eM22 );
+        return GM_ADVANCED;
+    }
+    return SetGraphicsMode( hdc, recorded_mode );
+}
+
 /*****************************************************************************
  *           PlayEnhMetaFileRecord  (GDI32.@)
  *
@@ -1231,7 +1250,7 @@ BOOL WINAPI PlayEnhMetaFileRecord(
               pExtTextOutA->emrtext.ptlReference.x, pExtTextOutA->emrtext.ptlReference.y,
               wine_dbgstr_rect(&rc), pExtTextOutA->emrtext.fOptions);
 
-        old_mode = SetGraphicsMode(hdc, pExtTextOutA->iGraphicsMode);
+        old_mode = set_text_graphics_mode(hdc, pExtTextOutA->iGraphicsMode);
         /* Reselect the font back into the dc so that the transformation
            gets updated. */
         SelectObject(hdc, GetCurrentObject(hdc, OBJ_FONT));
@@ -1267,7 +1286,7 @@ BOOL WINAPI PlayEnhMetaFileRecord(
               pExtTextOutW->emrtext.ptlReference.x, pExtTextOutW->emrtext.ptlReference.y,
               wine_dbgstr_rect(&rc), pExtTextOutW->emrtext.fOptions);
 
-        old_mode = SetGraphicsMode(hdc, pExtTextOutW->iGraphicsMode);
+        old_mode = set_text_graphics_mode(hdc, pExtTextOutW->iGraphicsMode);
         /* Reselect the font back into the dc so that the transformation
            gets updated. */
         SelectObject(hdc, GetCurrentObject(hdc, OBJ_FONT));
