@@ -1,0 +1,140 @@
+# Maintainer: Exon833
+# Contributor: Peter Jung <ptr1337@archlinux.org> (Arch wine PKGBUILD this is based on)
+
+pkgname=wine-ai-git
+_srcname=wine-ai
+pkgver=11.0.r26.g451697a
+pkgrel=1
+pkgdesc="AI-assisted fork of Wine stable: ASIO over JACK, dark mode, real-time audio threads and more"
+url="https://github.com/Exon833/wine-ai"
+arch=(x86_64)
+options=(!lto pestrip)
+license=(LGPL-2.1-or-later)
+depends=(
+  desktop-file-utils
+  hicolor-icon-theme
+  fontconfig
+  freetype2
+  libgcc
+  gettext
+  glib2
+  glibc
+  libpcap
+  libunwind
+  libx11
+  libxcursor
+  libxext
+  libxkbcommon
+  libxi
+  libxrandr
+  systemd-libs
+  wayland
+  ntsync-autoload
+)
+makedepends=(
+  alsa-lib
+  clang
+  ffmpeg
+  git
+  gnutls
+  gst-plugins-base-libs
+  libcups
+  libgphoto2
+  libpulse
+  libxcomposite
+  libxinerama
+  libxxf86vm
+  lld
+  mesa
+  pcsclite
+  perl
+  samba
+  sane
+  sdl2
+  v4l-utils
+  vulkan-headers
+  vulkan-icd-loader
+)
+optdepends=(
+  'pipewire-jack: Wine ASIO Driver (or jack2)'
+  alsa-lib
+  alsa-plugins
+  cups
+  dosbox
+  ffmpeg
+  gnutls
+  gst-libav
+  gst-plugins-bad
+  gst-plugins-base
+  gst-plugins-base-libs
+  gst-plugins-good
+  gst-plugins-ugly
+  gstreamer
+  libgphoto2
+  libpulse
+  libusb
+  libxcomposite
+  libxinerama
+  pcsclite
+  perl
+  samba
+  sane
+  sdl2
+  unixodbc
+  v4l-utils
+  wine-gecko
+  wine-mono
+)
+provides=("wine=${pkgver%%.r*}")
+conflicts=(wine)
+source=("git+https://github.com/Exon833/wine-ai.git#branch=stable"
+        30-win32-aliases.conf
+        wine-binfmt.conf)
+sha256sums=('SKIP'
+            '9901a5ee619f24662b241672a7358364617227937d5f6d3126f70528ee5111e7'
+            '6dfdefec305024ca11f35ad7536565f5551f09119dda2028f194aee8f77077a4')
+
+pkgver() {
+  cd $_srcname
+  git describe --long --abbrev=7 | sed 's/^wine-//;s/\([^-]*-g\)/r\1/;s/-/./g'
+}
+
+prepare() {
+  rm -rf build
+  mkdir build
+}
+
+build() {
+  # PE code is built and tested with clang/lld (lld-link takes no GNU -Wl,-O1)
+  export CROSSCFLAGS="-O2 -pipe -g"
+  export CROSSCXXFLAGS="-O2 -pipe -g"
+
+  # record correct source paths in the PE debug information too
+  if [[ $CFLAGS =~ (-ffile-prefix-map=[^[:space:]]+) ]]; then
+    CROSSCFLAGS="$CROSSCFLAGS ${BASH_REMATCH[1]}"
+    CROSSCXXFLAGS="$CROSSCXXFLAGS ${BASH_REMATCH[1]}"
+  fi
+
+  cd build
+  ../$_srcname/configure \
+    --prefix=/usr \
+    --libdir=/usr/lib \
+    --disable-tests \
+    --enable-archs=x86_64,i386 \
+    --enable-build-id
+  make
+}
+
+package() {
+  cd build
+  make prefix="$pkgdir/usr" \
+    libdir="$pkgdir/usr/lib" \
+    dlldir="$pkgdir/usr/lib/wine" install
+
+  # font aliases for Win32 applications
+  install -d "$pkgdir"/usr/share/fontconfig/conf.{avail,default}
+  install -m644 "$srcdir/30-win32-aliases.conf" "$pkgdir/usr/share/fontconfig/conf.avail"
+  ln -s ../conf.avail/30-win32-aliases.conf "$pkgdir/usr/share/fontconfig/conf.default/30-win32-aliases.conf"
+  install -Dm644 "$srcdir/wine-binfmt.conf" "$pkgdir/usr/lib/binfmt.d/wine.conf"
+  install -Dm644 "$srcdir/$_srcname/dlls/wineandroid.drv/wine.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/wine.svg"
+}
