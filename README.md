@@ -1,3 +1,36 @@
+# wine-ai
+
+> [!IMPORTANT]
+> **wine-ai is an unofficial, AI-assisted fork of Wine (stable branch).**
+> Much of its code is written with AI (LLM) tools. It is **not** affiliated with or
+> endorsed by WineHQ or the Wine project, and none of its code is ever submitted
+> upstream: WineHQ does not accept AI-generated code.
+> **Report problems here, not to WineHQ.**
+> The rest of this file, from "INTRODUCTION" on, is Wine's own README.
+
+### What it adds
+All changes are general Wine fixes, never tied to one program.
+- **ASIO driver** ("Wine ASIO Driver") that runs over JACK / pipewire-jack, with real-time
+  scheduling for time-critical and MMCSS ("Pro Audio") threads, for low-latency DAWs.
+- **Dark mode**: follows the desktop's light/dark setting, with dark menus, title bars and
+  common controls for programs that ask for it.
+- **Fixes found with Ableton Live 12**: DirectComposition and WebView2 rendering,
+  D3D11 colour spaces, window repaint issues, msvcp `basic_istream` moves and more.
+
+See `git log wine-11.0..` for the full list.
+
+### Installing
+- Arch Linux: `packaging/aur/wine-ai-git` builds a package that installs **beside** the
+  official wine, in `/opt/wine-ai`, and adds the `wine-ai` command.
+- From source: build as described below. `make install` also installs the loader as `wine-ai`.
+
+### Versions and licence
+Versions follow `<Wine stable version>.<feature release>.<bug-fix release>`, e.g. 11.0.0.0.
+New Wine stable releases are merged in as they come out.
+Same licence as Wine: LGPL-2.1-or-later (see `LICENSE`).
+
+---
+
 ## INTRODUCTION
 
 Wine is a program which allows running Microsoft Windows programs
