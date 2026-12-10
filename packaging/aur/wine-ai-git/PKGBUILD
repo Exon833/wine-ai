@@ -3,16 +3,14 @@
 
 pkgname=wine-ai-git
 _srcname=wine-ai
-pkgver=11.0.r26.g451697a
+pkgver=11.0.r27.g0eaf8a2
 pkgrel=1
-pkgdesc="AI-assisted fork of Wine stable: ASIO over JACK, dark mode, real-time audio threads and more"
+pkgdesc="AI-assisted fork of Wine stable (ASIO over JACK, dark mode, real-time audio threads), installed beside wine as wine-ai"
 url="https://github.com/Exon833/wine-ai"
 arch=(x86_64)
 options=(!lto pestrip)
 license=(LGPL-2.1-or-later)
 depends=(
-  desktop-file-utils
-  hicolor-icon-theme
   fontconfig
   freetype2
   libgcc
@@ -46,6 +44,8 @@ makedepends=(
   libxxf86vm
   lld
   mesa
+  opencl-headers
+  opencl-icd-loader
   pcsclite
   perl
   samba
@@ -75,6 +75,7 @@ optdepends=(
   libusb
   libxcomposite
   libxinerama
+  opencl-icd-loader
   pcsclite
   perl
   samba
@@ -85,14 +86,11 @@ optdepends=(
   wine-gecko
   wine-mono
 )
-provides=("wine=${pkgver%%.r*}")
-conflicts=(wine)
-source=("git+https://github.com/Exon833/wine-ai.git#branch=stable"
-        30-win32-aliases.conf
-        wine-binfmt.conf)
-sha256sums=('SKIP'
-            '9901a5ee619f24662b241672a7358364617227937d5f6d3126f70528ee5111e7'
-            '6dfdefec305024ca11f35ad7536565f5551f09119dda2028f194aee8f77077a4')
+source=("git+https://github.com/Exon833/wine-ai.git#branch=stable")
+sha256sums=('SKIP')
+
+# own prefix, so it installs beside the official wine; only /usr/bin/wine-ai is shared space
+_prefix=/opt/wine-ai
 
 pkgver() {
   cd $_srcname
@@ -117,8 +115,8 @@ build() {
 
   cd build
   ../$_srcname/configure \
-    --prefix=/usr \
-    --libdir=/usr/lib \
+    --prefix=$_prefix \
+    --libdir=$_prefix/lib \
     --disable-tests \
     --enable-archs=x86_64,i386 \
     --enable-build-id
@@ -127,14 +125,9 @@ build() {
 
 package() {
   cd build
-  make prefix="$pkgdir/usr" \
-    libdir="$pkgdir/usr/lib" \
-    dlldir="$pkgdir/usr/lib/wine" install
-
-  # font aliases for Win32 applications
-  install -d "$pkgdir"/usr/share/fontconfig/conf.{avail,default}
-  install -m644 "$srcdir/30-win32-aliases.conf" "$pkgdir/usr/share/fontconfig/conf.avail"
-  ln -s ../conf.avail/30-win32-aliases.conf "$pkgdir/usr/share/fontconfig/conf.default/30-win32-aliases.conf"
-  install -Dm644 "$srcdir/wine-binfmt.conf" "$pkgdir/usr/lib/binfmt.d/wine.conf"
-  install -Dm644 "$srcdir/$_srcname/dlls/wineandroid.drv/wine.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/wine.svg"
+  make prefix="$pkgdir$_prefix" \
+    libdir="$pkgdir$_prefix/lib" \
+    dlldir="$pkgdir$_prefix/lib/wine" install
+  install -d "$pkgdir/usr/bin"
+  ln -s $_prefix/bin/wine "$pkgdir/usr/bin/wine-ai"
 }
