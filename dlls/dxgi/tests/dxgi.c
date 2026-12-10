@@ -5125,6 +5125,91 @@ static void test_swapchain_present(IUnknown *device, BOOL is_d3d12)
     ok(refcount == !is_d3d12, "Got unexpected refcount %lu.\n", refcount);
 }
 
+/* With the flip model, a frame presented with dirty rectangles shows the previous frame outside them. */
+static void test_swapchain_present1_dirty_rects(IUnknown *device, BOOL is_d3d12)
+{
+    static const float red[] = {1.0f, 0.0f, 0.0f, 1.0f}, green[] = {0.0f, 1.0f, 0.0f, 1.0f};
+    DXGI_PRESENT_PARAMETERS present_parameters = {0};
+    DXGI_SWAP_CHAIN_DESC swapchain_desc = {{0}};
+    ID3D10Texture2D *backbuffer, *staging;
+    D3D10_TEXTURE2D_DESC texture_desc;
+    D3D10_MAPPED_TEXTURE2D mapped;
+    ID3D10RenderTargetView *rtv;
+    IDXGISwapChain1 *swapchain1;
+    ID3D10Device *d3d10_device;
+    IDXGISwapChain *swapchain;
+    IDXGIFactory *factory;
+    RECT dirty_rect;
+    unsigned int i;
+    HRESULT hr;
+
+    get_factory(device, is_d3d12, &factory);
+    swapchain_desc.BufferDesc.Width = 64;
+    swapchain_desc.BufferDesc.Height = 64;
+    swapchain_desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    swapchain_desc.SampleDesc.Count = 1;
+    swapchain_desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    swapchain_desc.BufferCount = 2;
+    swapchain_desc.OutputWindow = create_window();
+    swapchain_desc.Windowed = TRUE;
+    swapchain_desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+    hr = IDXGIFactory_CreateSwapChain(factory, device, &swapchain_desc, &swapchain);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    hr = IDXGISwapChain_QueryInterface(swapchain, &IID_IDXGISwapChain1, (void **)&swapchain1);
+    if (FAILED(hr))
+    {
+        skip("IDXGISwapChain1 is not supported.\n");
+        goto done;
+    }
+    hr = IUnknown_QueryInterface(device, &IID_ID3D10Device, (void **)&d3d10_device);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+
+    /* Present a red frame, then a green one of which only the top left pixel is dirty. */
+    SetRect(&dirty_rect, 0, 0, 1, 1);
+    present_parameters.pDirtyRects = &dirty_rect;
+    for (i = 0; i < 2; ++i)
+    {
+        hr = IDXGISwapChain1_GetBuffer(swapchain1, 0, &IID_ID3D10Texture2D, (void **)&backbuffer);
+        ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+        hr = ID3D10Device_CreateRenderTargetView(d3d10_device, (ID3D10Resource *)backbuffer, NULL, &rtv);
+        ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+        ID3D10Device_ClearRenderTargetView(d3d10_device, rtv, i ? green : red);
+        ID3D10RenderTargetView_Release(rtv);
+        ID3D10Texture2D_Release(backbuffer);
+        present_parameters.DirtyRectsCount = i;
+        hr = IDXGISwapChain1_Present1(swapchain1, 0, 0, &present_parameters);
+        ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    }
+    /* One more present brings the green frame's buffer back. */
+    hr = IDXGISwapChain1_Present(swapchain1, 0, 0);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+
+    hr = IDXGISwapChain1_GetBuffer(swapchain1, 0, &IID_ID3D10Texture2D, (void **)&backbuffer);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ID3D10Texture2D_GetDesc(backbuffer, &texture_desc);
+    texture_desc.Usage = D3D10_USAGE_STAGING;
+    texture_desc.BindFlags = 0;
+    texture_desc.CPUAccessFlags = D3D10_CPU_ACCESS_READ;
+    hr = ID3D10Device_CreateTexture2D(d3d10_device, &texture_desc, NULL, &staging);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ID3D10Device_CopyResource(d3d10_device, (ID3D10Resource *)staging, (ID3D10Resource *)backbuffer);
+    hr = ID3D10Texture2D_Map(staging, 0, D3D10_MAP_READ, 0, &mapped);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ok(*(DWORD *)mapped.pData == 0xff00ff00, "Got colour %#lx in the dirty rectangle.\n", *(DWORD *)mapped.pData);
+    ok(((DWORD *)((BYTE *)mapped.pData + mapped.RowPitch))[1] == 0xff0000ff, "Got colour %#lx outside it.\n",
+            ((DWORD *)((BYTE *)mapped.pData + mapped.RowPitch))[1]);
+    ID3D10Texture2D_Unmap(staging, 0);
+    ID3D10Texture2D_Release(staging);
+    ID3D10Texture2D_Release(backbuffer);
+
+    ID3D10Device_Release(d3d10_device);
+    IDXGISwapChain1_Release(swapchain1);
+done:
+    IDXGISwapChain_Release(swapchain);
+    DestroyWindow(swapchain_desc.OutputWindow);
+    IDXGIFactory_Release(factory);
+}
+
 static void test_swapchain_backbuffer_index(IUnknown *device, BOOL is_d3d12)
 {
     DXGI_SWAP_CHAIN_DESC swapchain_desc;
@@ -8607,6 +8692,7 @@ START_TEST(dxgi)
     run_on_d3d10(test_swapchain_resize);
     run_on_d3d10(test_swapchain_present);
     run_on_d3d10(test_swapchain_backbuffer_index);
+    run_on_d3d10(test_swapchain_present1_dirty_rects);
     run_on_d3d10(test_swapchain_formats);
     run_on_d3d10(test_output_ownership);
     run_on_d3d10(test_cursor_clipping);

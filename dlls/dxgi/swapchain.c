@@ -301,8 +301,47 @@ static HRESULT STDMETHODCALLTYPE d3d11_swapchain_GetDevice(IDXGISwapChain4 *ifac
 
 /* IDXGISwapChain1 methods */
 
+/* With the flip model, the frame presented with dirty rectangles shows the previous frame outside them.
+ * wined3d keeps the previous frame in the last back buffer: the dirty rectangles are copied into it, and
+ * the result back into the frame to present. */
+static void d3d11_swapchain_keep_previous_frame(struct d3d11_swapchain *swapchain,
+        const DXGI_PRESENT_PARAMETERS *parameters)
+{
+    struct wined3d_resource *current, *previous;
+    struct wined3d_device_context *context;
+    struct wined3d_swapchain_desc desc;
+    RECT buffer_rect, rect;
+    struct wined3d_box box;
+    unsigned int i;
+
+    wined3d_mutex_lock();
+    wined3d_swapchain_get_desc(swapchain->wined3d_swapchain, &desc);
+    if (desc.swap_effect != WINED3D_SWAP_EFFECT_FLIP_SEQUENTIAL || desc.backbuffer_count < 2 || desc.multisample_type)
+    {
+        wined3d_mutex_unlock();
+        return;
+    }
+    TRACE("Copying the previous frame outside %u dirty rectangles.\n", parameters->DirtyRectsCount);
+
+    context = wined3d_device_get_immediate_context(wined3d_swapchain_get_device(swapchain->wined3d_swapchain));
+    current = wined3d_texture_get_resource(wined3d_swapchain_get_back_buffer(swapchain->wined3d_swapchain, 0));
+    previous = wined3d_texture_get_resource(wined3d_swapchain_get_back_buffer(swapchain->wined3d_swapchain,
+            desc.backbuffer_count - 1));
+    SetRect(&buffer_rect, 0, 0, desc.backbuffer_width, desc.backbuffer_height);
+    for (i = 0; i < parameters->DirtyRectsCount; ++i)
+    {
+        if (!IntersectRect(&rect, &parameters->pDirtyRects[i], &buffer_rect))
+            continue;
+        wined3d_box_set(&box, rect.left, rect.top, rect.right, rect.bottom, 0, 1);
+        wined3d_device_context_copy_sub_resource_region(context, previous, 0, rect.left, rect.top, 0,
+                current, 0, &box, 0);
+    }
+    wined3d_device_context_copy_resource(context, current, previous);
+    wined3d_mutex_unlock();
+}
+
 static HRESULT d3d11_swapchain_present(struct d3d11_swapchain *swapchain,
-        unsigned int sync_interval, unsigned int flags)
+        unsigned int sync_interval, unsigned int flags, const DXGI_PRESENT_PARAMETERS *parameters)
 {
     UINT size = sizeof(HWND);
     HWND window = NULL;
@@ -329,6 +368,8 @@ static HRESULT d3d11_swapchain_present(struct d3d11_swapchain *swapchain,
     dxgi_get_private_data(&swapchain->private_store, &WINE_DXGI_COMPOSITION_WINDOW, &size, &window);
     if (window && !IsWindow(window))
         window = NULL; /* the target window was destroyed: nothing is shown, keep rendering offscreen */
+    if (parameters && parameters->DirtyRectsCount)
+        d3d11_swapchain_keep_previous_frame(swapchain, parameters);
     if (SUCCEEDED(hr = wined3d_swapchain_present(swapchain->wined3d_swapchain, NULL, NULL, window, sync_interval, 0)))
         InterlockedIncrement(&swapchain->present_count);
     return hr;
@@ -340,7 +381,7 @@ static HRESULT STDMETHODCALLTYPE DECLSPEC_HOTPATCH d3d11_swapchain_Present(IDXGI
 
     TRACE("iface %p, sync_interval %u, flags %#x.\n", iface, sync_interval, flags);
 
-    return d3d11_swapchain_present(swapchain, sync_interval, flags);
+    return d3d11_swapchain_present(swapchain, sync_interval, flags, NULL);
 }
 
 static HRESULT STDMETHODCALLTYPE d3d11_swapchain_GetBuffer(IDXGISwapChain4 *iface,
@@ -714,10 +755,10 @@ static HRESULT STDMETHODCALLTYPE d3d11_swapchain_Present1(IDXGISwapChain4 *iface
     TRACE("iface %p, sync_interval %u, flags %#x, present_parameters %p.\n",
             iface, sync_interval, flags, present_parameters);
 
-    if (present_parameters)
-        FIXME("Ignored present parameters %p.\n", present_parameters);
+    if (present_parameters && (present_parameters->pScrollRect || present_parameters->pScrollOffset))
+        FIXME("Ignored scroll rectangle and offset.\n");
 
-    return d3d11_swapchain_present(swapchain, sync_interval, flags);
+    return d3d11_swapchain_present(swapchain, sync_interval, flags, present_parameters);
 }
 
 static BOOL STDMETHODCALLTYPE d3d11_swapchain_IsTemporaryMonoSupported(IDXGISwapChain4 *iface)
