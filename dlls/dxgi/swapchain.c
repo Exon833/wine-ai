@@ -1049,7 +1049,10 @@ HRESULT d3d11_swapchain_init(struct d3d11_swapchain *swapchain, struct dxgi_devi
     HRESULT hr;
 
     if (desc->backbuffer_format == WINED3DFMT_UNKNOWN)
+    {
+        WARN("Unknown back buffer format.\n");
         return E_INVALIDARG;
+    }
 
     if (FAILED(hr = IWineDXGIAdapter_GetParent(device->adapter,
             &IID_IWineDXGIFactory, (void **)&swapchain->factory)))

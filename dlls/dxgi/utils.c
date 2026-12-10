@@ -575,6 +575,11 @@ HRESULT wined3d_swapchain_desc_from_dxgi(struct wined3d_swapchain_desc *wined3d_
     struct dxgi_output *dxgi_output = unsafe_impl_from_IDXGIOutput(dxgi_containing_output);
     bool allow_latency_waitable = false;
 
+    TRACE("%ux%u, format %s, samples %u, usage %#x, buffers %u, scaling %#x, swap effect %#x, alpha %#x, flags %#x.\n",
+            dxgi_desc->Width, dxgi_desc->Height, debug_dxgi_format(dxgi_desc->Format), dxgi_desc->SampleDesc.Count,
+            dxgi_desc->BufferUsage, dxgi_desc->BufferCount, dxgi_desc->Scaling, dxgi_desc->SwapEffect,
+            dxgi_desc->AlphaMode, dxgi_desc->Flags);
+
     if (dxgi_desc->Scaling != DXGI_SCALING_STRETCH)
         FIXME("Ignoring scaling %#x.\n", dxgi_desc->Scaling);
     if (dxgi_desc->AlphaMode != DXGI_ALPHA_MODE_UNSPECIFIED && dxgi_desc->AlphaMode != DXGI_ALPHA_MODE_IGNORE)
