@@ -1683,6 +1683,13 @@ static void window_set_managed( struct x11drv_win_data *data, BOOL new_managed )
 }
 
 
+/* EWMH minimized windows are _NET_WM_STATE_HIDDEN, Mutter also uses IconicState while waiting for a frame */
+static BOOL window_waits_for_frame( struct x11drv_win_data *data )
+{
+    return data->current_state.wm_state == IconicState && !data->net_wm_hidden &&
+           is_net_supported( x11drv_atom(_NET_WM_STATE_HIDDEN) );
+}
+
 static UINT window_update_client_state( struct x11drv_win_data *data )
 {
     UINT old_style = NtUserGetWindowLongW( data->hwnd, GWL_STYLE ), new_style;
@@ -1718,8 +1725,7 @@ static UINT window_update_client_state( struct x11drv_win_data *data )
     }
     if (!(old_style & WS_MINIMIZE) && (new_style & WS_MINIMIZE))
     {
-        /* EWMH minimized windows are _NET_WM_STATE_HIDDEN, Mutter also uses IconicState while waiting for a frame */
-        if (!data->net_wm_hidden && is_net_supported( x11drv_atom(_NET_WM_STATE_HIDDEN) ))
+        if (window_waits_for_frame( data ))
         {
             TRACE( "ignoring iconic win %p/%lx without _NET_WM_STATE_HIDDEN\n", data->hwnd, data->whole_window );
             return 0;
@@ -1818,6 +1824,12 @@ BOOL X11DRV_GetWindowStateUpdates( HWND hwnd, UINT *state_cmd, UINT *swp_flags, 
         !thread_data->net_active_window_serial)
     {
         *foreground = hwnd_from_window( thread_data->display, thread_data->current_state.net_active_window );
+        /* Mutter briefly reports one of its own windows when it reparents or focuses one of ours */
+        if (*foreground == NtUserGetDesktopWindow() && is_current_process_focused())
+        {
+            WARN( "Ignoring _NET_ACTIVE_WINDOW %lx, a Wine window has focus\n", thread_data->current_state.net_active_window );
+            *foreground = 0;
+        }
         if (*foreground == old_foreground) *foreground = 0;
     }
 
@@ -2098,7 +2110,8 @@ BOOL window_is_reparenting( HWND hwnd )
     BOOL pending;
 
     if (!(data = get_win_data( hwnd ))) return FALSE;
-    pending = !!data->reparenting;
+    /* Mutter moves focus away while it waits for a frame, keep the window foreground to activate it again */
+    pending = data->reparenting || window_waits_for_frame( data );
     release_win_data( data );
 
     return pending;
