@@ -220,6 +220,22 @@ static UINT calc_ppem_for_height(HDC hdc, LONG height)
     return MulDiv(emsize, height, ascent + descent);
 }
 
+/* Horizontal stretch of a font that was asked for with a width (LOGFONT.lfWidth): that width
+ * over the font's own average character width at this size, as the font engine stretches the
+ * glyphs it measures and draws on screen. */
+static float get_width_scale(HDC hdc, LONG width, UINT ppem)
+{
+    BYTE os2[4]; /* version and xAvgCharWidth */
+    UINT emsize;
+    int natural_width;
+
+    if (!width || !(emsize = get_bbox(hdc, NULL))) return 1.0f;
+    if (GetFontData(hdc, MS_MAKE_TAG('O','S','/','2'), 0, os2, sizeof(os2)) != sizeof(os2)) return 1.0f;
+    natural_width = MulDiv((signed short)GET_BE_WORD(os2 + 2), ppem, emsize);
+    TRACE("width %ld, natural width %d\n", width, natural_width);
+    return natural_width > 0 ? (float)abs(width) / natural_width : 1.0f;
+}
+
 static inline float ps_round(float f)
 {
     return (f > 0) ? (f + 0.5) : (f - 0.5);
@@ -256,6 +272,7 @@ BOOL PSDRV_WriteSetDownloadFont(print_ctx *ctx, BOOL vertical)
     DOWNLOAD *pdl;
     LOGFONTW lf;
     UINT ppem;
+    float width_scale;
     XFORM xform;
 
     assert(ctx->font.fontloc == Download);
@@ -284,8 +301,9 @@ BOOL PSDRV_WriteSetDownloadFont(print_ctx *ctx, BOOL vertical)
         xform.eM21 = xform.eM12 = 0;
     }
 
-    ctx->font.size.xx = ps_round(ppem * xform.eM11);
-    ctx->font.size.xy = ps_round(ppem * xform.eM12);
+    width_scale = get_width_scale(ctx->hdc, lf.lfWidth, ppem);
+    ctx->font.size.xx = ps_round(ppem * width_scale * xform.eM11);
+    ctx->font.size.xy = ps_round(ppem * width_scale * xform.eM12);
     ctx->font.size.yx = -ps_round(ppem * xform.eM21);
     ctx->font.size.yy = -ps_round(ppem * xform.eM22);
 
