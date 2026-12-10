@@ -2068,6 +2068,10 @@ static RECT get_visible_rect( HWND hwnd, BOOL shaped, UINT style, UINT ex_style,
     visible_rect.right  -= rect.right;
     visible_rect.top    -= rect.top;
     visible_rect.bottom -= rect.bottom;
+    /* the client area reaches into the frame the window manager would draw: the app draws its own caption */
+    if (!IsRectEmpty( &rects->client ) &&
+        (!intersect_rect( &rect, &visible_rect, &rects->client ) || !EqualRect( &rect, &rects->client )))
+        return rects->window;
     if (visible_rect.top >= visible_rect.bottom) visible_rect.bottom = visible_rect.top + 1;
     if (visible_rect.left >= visible_rect.right) visible_rect.right = visible_rect.left + 1;
 
