@@ -1,0 +1,42 @@
+/*
+ * Wine ASIO Driver, resources
+ *
+ * Copyright 2026 wine-ai contributors
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
+ */
+
+#include "windef.h"
+#include "winuser.h"
+#include "resource.h"
+
+LANGUAGE LANG_ENGLISH, SUBLANG_DEFAULT
+
+IDD_PANEL DIALOGEX 0, 0, 200, 76
+STYLE DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Wine ASIO Driver"
+FONT 8, "MS Shell Dlg"
+{
+    LTEXT           "Buffer size:", -1, 7, 9, 50, 8
+    COMBOBOX        IDC_BUFFER_SIZE, 60, 7, 133, 120, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "", IDC_INFO, 7, 26, 186, 24
+    DEFPUSHBUTTON   "OK", IDOK, 89, 55, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 143, 55, 50, 14
+}
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+/* @makedep: asiojack.rgs */
+1 WINE_REGISTRY asiojack.rgs

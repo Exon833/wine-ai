@@ -1,0 +1,10 @@
+MODULE    = asiojack.dll
+UNIXLIB   = asiojack.so
+IMPORTS   = advapi32 user32 uuid winmm
+UNIX_LIBS = $(PTHREAD_LIBS)
+
+SOURCES = \
+	asiojack.c \
+	asiojack.rc \
+	asiojack_classes.idl \
+	unix.c

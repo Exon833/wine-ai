@@ -1,0 +1,14 @@
+HKLM
+{
+    NoRemove 'Software'
+    {
+        NoRemove 'ASIO'
+        {
+            'Wine ASIO Driver'
+            {
+                val 'CLSID' = s '{1a922d02-1da5-4ee1-98ac-f87eae901e30}'
+                val 'Description' = s 'Wine ASIO Driver'
+            }
+        }
+    }
+}
