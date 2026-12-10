@@ -5686,6 +5686,38 @@ static void test_GetProcessInformation(void)
     }
 }
 
+static DWORD WINAPI sleep_thread_proc(void *arg)
+{
+    Sleep(30000);
+    return 0;
+}
+
+static void test_ReadProcessMemory_after_main_thread_exit(void)
+{
+    char cmdline[MAX_PATH + 32];
+    STARTUPINFOA startup = { sizeof(startup) };
+    PROCESS_INFORMATION info;
+    SIZE_T read_bytes;
+    DWORD code;
+    BOOL ret;
+
+    sprintf(cmdline, "\"%s\" process exit_main_thread", selfname);
+    ret = CreateProcessA(NULL, cmdline, NULL, NULL, FALSE, 0, NULL, NULL, &startup, &info);
+    ok(ret, "CreateProcess failed, error %lu\n", GetLastError());
+    if (!ret) return;
+    ok(!WaitForSingleObject(info.hThread, 10000), "main thread did not exit\n");
+    ok(WaitForSingleObject(info.hProcess, 0) == WAIT_TIMEOUT, "process exited with its main thread\n");
+
+    ret = ReadProcessMemory(info.hProcess, test_OpenProcess, &code, sizeof(code), &read_bytes);
+    ok(ret, "ReadProcessMemory failed, error %lu\n", GetLastError());
+    ok(read_bytes == sizeof(code), "read %Iu bytes\n", read_bytes);
+
+    TerminateProcess(info.hProcess, 0);
+    wait_child_process(&info);
+    CloseHandle(info.hProcess);
+    CloseHandle(info.hThread);
+}
+
 START_TEST(process)
 {
     HANDLE job, hproc, h, h2;
@@ -5721,6 +5753,12 @@ START_TEST(process)
         else if (!strcmp(myARGV[2], "exit"))
         {
             return;
+        }
+        else if (!strcmp(myARGV[2], "exit_main_thread"))
+        {
+            /* the process lives on in another thread after its main thread exits */
+            CloseHandle(CreateThread(NULL, 0, sleep_thread_proc, NULL, 0, NULL));
+            ExitThread(0);
         }
         else if (!strcmp(myARGV[2], "nested") && myARGC >= 4)
         {
@@ -5780,6 +5818,7 @@ START_TEST(process)
         win_skip("PROCESS_QUERY_LIMITED_INFORMATION is not supported on this platform\n");
     test_process_info(GetCurrentProcess());
     test_TerminateProcess();
+    test_ReadProcessMemory_after_main_thread_exit();
     test_Startup();
     test_CommandLine();
     test_Directory();

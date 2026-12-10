@@ -360,7 +360,9 @@ static int read_process_memory_vm( struct thread *thread, client_ptr_t ptr, data
     local.iov_len = remote.iov_len = size;
     local.iov_base = dest;
     remote.iov_base = (void *)(unsigned long)ptr;
-    len = process_vm_readv( thread->unix_pid, &local, 1, &remote, 1, 0 );
+    /* a thread id, not the process id: when the main thread has exited (the thread group leader is a
+     * zombie), process_vm_readv() on the process id fails with ESRCH although the other threads run */
+    len = process_vm_readv( get_ptrace_pid( thread ), &local, 1, &remote, 1, 0 );
     if (len < 0 && (errno == ENOSYS || errno == EPERM))
     {
         not_supported = 1;
@@ -395,7 +397,7 @@ static int write_process_memory_vm( struct thread *thread, client_ptr_t ptr, dat
     local.iov_len = remote.iov_len = size;
     local.iov_base = (void *)src;
     remote.iov_base = (void *)(unsigned long)ptr;
-    len = process_vm_writev( thread->unix_pid, &local, 1, &remote, 1, 0 );
+    len = process_vm_writev( get_ptrace_pid( thread ), &local, 1, &remote, 1, 0 );
     if (len < 0 && (errno == ENOSYS || errno == EPERM))
     {
         not_supported = 1;
@@ -433,7 +435,7 @@ static int read_process_memory_ptrace( struct thread *thread, client_ptr_t ptr, 
             char procmem[24];
             int fd;
 
-            snprintf( procmem, sizeof(procmem), "/proc/%u/mem", thread->process->unix_pid );
+            snprintf( procmem, sizeof(procmem), "/proc/%u/mem", get_ptrace_pid( thread ) );
             if ((fd = open( procmem, O_RDONLY )) != -1)
             {
                 ssize_t ret = pread( fd, dest, size, ptr );
@@ -541,7 +543,7 @@ static int write_process_memory_ptrace( struct thread *thread, client_ptr_t ptr,
             char procmem[24];
             int fd;
 
-            snprintf( procmem, sizeof(procmem), "/proc/%u/mem", thread->process->unix_pid );
+            snprintf( procmem, sizeof(procmem), "/proc/%u/mem", get_ptrace_pid( thread ) );
             if ((fd = open( procmem, O_WRONLY )) != -1)
             {
                 ssize_t r = pwrite( fd, src, size, ptr );
