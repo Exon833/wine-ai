@@ -12742,6 +12742,14 @@ static void test_window_placement(void)
     ok(EqualRect(&wp.rcNormalPosition, &orig), "got normal pos %s\n",
         wine_dbgstr_rect(&wp.rcNormalPosition));
 
+    /* a maximized window is put back to its maximized rect, ptMaxPosition is ignored */
+    wp.ptMaxPosition.x = wp.ptMaxPosition.y = 50;
+    ret = SetWindowPlacement(hwnd, &wp);
+    ok(ret, "failed to set window placement, error %lu\n", GetLastError());
+    GetWindowRect(hwnd, &rect);
+    ok(rect.left <= work_rect.left && rect.top <= work_rect.top && rect.right >= work_rect.right &&
+       rect.bottom >= work_rect.bottom, "got window rect %s\n", wine_dbgstr_rect(&rect));
+
     ShowWindow(hwnd, SW_MINIMIZE);
 
     ret = GetWindowPlacement(hwnd, &wp);

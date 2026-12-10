@@ -2047,6 +2047,12 @@ done:
 }
 
 
+static BOOL is_fullscreen( const MONITORINFO *info, const RECT *rect )
+{
+    return rect->left <= info->rcMonitor.left && rect->right >= info->rcMonitor.right &&
+           rect->top <= info->rcMonitor.top && rect->bottom >= info->rcMonitor.bottom;
+}
+
 static RECT get_visible_rect( HWND hwnd, BOOL shaped, UINT style, UINT ex_style, const struct window_rects *rects )
 {
     UINT dpi = get_dpi_for_window( hwnd ), style_mask, ex_style_mask;
@@ -2152,7 +2158,24 @@ static struct window_surface *get_window_surface( HWND hwnd, UINT swp_flags, BOO
     else if (swp_flags & SWP_SHOWWINDOW) needs_surface = TRUE;
     else needs_surface = !!(style & WS_VISIBLE);
 
-    if (!is_child) rects->visible = get_visible_rect( hwnd, shaped, style, ex_style, rects );
+    if (!is_child)
+    {
+        UINT dpi = get_thread_dpi();
+        MONITORINFO info = monitor_info_from_rect( rects->window, dpi );
+        RECT virtual_rect = get_virtual_screen_rect( dpi, MDT_DEFAULT );
+
+        rects->visible = get_visible_rect( hwnd, shaped, style, ex_style, rects );
+        /* the host shows a fullscreen window on the monitors only: keep its parts outside of them
+         * (e.g. a menu bar moved above the screen) out of the host window, as they are on Windows.
+         * A maximized window with a caption is maximized by the window manager instead. */
+        if (!((style & WS_MAXIMIZE) && (style & WS_CAPTION) == WS_CAPTION) && is_fullscreen( &info, &rects->visible ) &&
+            intersect_rect( &virtual_rect, &virtual_rect, &rects->visible ) && !EqualRect( &virtual_rect, &rects->visible ))
+        {
+            TRACE( "hwnd %p, clipping fullscreen visible rect %s to %s\n", hwnd, wine_dbgstr_rect( &rects->visible ),
+                   wine_dbgstr_rect( &virtual_rect ) );
+            rects->visible = virtual_rect;
+        }
+    }
     if (!get_surface_rect( &rects->visible, surface_rect )) needs_surface = FALSE;
     if (!get_default_window_surface( hwnd, surface_rect, &new_surface )) return NULL;
 
@@ -2208,12 +2231,6 @@ HICON get_window_icon_info( HWND hwnd, UINT type, HICON icon, ICONINFO *ret )
         return get_icon_info( icon, ret );
     }
     return NULL;
-}
-
-static BOOL is_fullscreen( const MONITORINFO *info, const RECT *rect )
-{
-    return rect->left <= info->rcMonitor.left && rect->right >= info->rcMonitor.right &&
-           rect->top <= info->rcMonitor.top && rect->bottom >= info->rcMonitor.bottom;
 }
 
 /***********************************************************************
@@ -3102,9 +3119,13 @@ static BOOL set_window_placement( HWND hwnd, const WINDOWPLACEMENT *wndpl, UINT 
     }
     else if (style & WS_MAXIMIZE)
     {
+        /* Windows puts a maximized window back to its maximized rect, ignoring ptMaxPosition */
         if (flags & PLACE_MAX)
-            NtUserSetWindowPos( hwnd, 0, wp.ptMaxPosition.x, wp.ptMaxPosition.y, 0, 0,
-                                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE );
+        {
+            MINMAXINFO minmax = get_min_max_info( hwnd );
+            NtUserSetWindowPos( hwnd, 0, minmax.ptMaxPosition.x, minmax.ptMaxPosition.y, minmax.ptMaxSize.x,
+                                minmax.ptMaxSize.y, SWP_NOZORDER | SWP_NOACTIVATE );
+        }
     }
     else if (flags & PLACE_RECT)
         NtUserSetWindowPos( hwnd, 0, wp.rcNormalPosition.left, wp.rcNormalPosition.top,
