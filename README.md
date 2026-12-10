@@ -72,6 +72,19 @@ never send code from this fork to WineHQ.
   official wine, in `/opt/wine-ai`, and adds the `wine-ai` command.
 - From source: build as described below. `make install` also installs the loader as `wine-ai`.
 
+### Code map (graphify)
+[`graphify-out/`](graphify-out) holds a knowledge graph of the whole source tree, made with
+[graphify](https://github.com/Graphify-Labs/graphify) (Apache-2.0) from the code alone, without an AI service.
+[`GRAPH_REPORT.md`](graphify-out/GRAPH_REPORT.md) gives the overview (hubs, communities).
+To query the full map, unpack it and ask graphify:
+
+```
+zstd -d graphify-out/graph.json.zst
+graphify query "Which files implement the ASIO driver?"
+```
+
+The map is refreshed from time to time; the report names the commit it was built from.
+
 ### Versions and licence
 Versions are set by the maintainer and follow `<Wine stable version>.<feature release>.<bug-fix release>`, e.g. 11.0.0.0.
 New Wine stable releases are merged in as they come out.

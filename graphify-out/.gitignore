@@ -1,0 +1,5 @@
+# only the report and the compressed map are tracked; graph.json is over GitHub's 100 MB limit
+*
+!.gitignore
+!GRAPH_REPORT.md
+!graph.json.zst
