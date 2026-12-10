@@ -1969,3 +1969,63 @@ INT WINAPI DlgDirListComboBoxW( HWND hDlg, LPWSTR spec, INT idCBox,
 {
     return DIALOG_DlgDirListW( hDlg, spec, idCBox, idStatic, attrib, TRUE );
 }
+
+
+/* Wine does not rescale dialogs on DPI changes yet, so the flags are only stored for the getters. */
+static const WCHAR dialog_dpi_change_behavior_prop[] = L"__wine_dialog_dpi_change_behavior";
+static const WCHAR dialog_control_dpi_change_behavior_prop[] = L"__wine_dialog_control_dpi_change_behavior";
+
+static BOOL set_dpi_change_behavior( HWND hwnd, const WCHAR *prop, DWORD mask, DWORD values )
+{
+    DWORD process_id, behavior;
+
+    if (!GetWindowThreadProcessId( hwnd, &process_id ))
+    {
+        SetLastError( ERROR_INVALID_HANDLE );
+        return FALSE;
+    }
+    if (process_id != GetCurrentProcessId())
+    {
+        SetLastError( ERROR_ACCESS_DENIED );
+        return FALSE;
+    }
+    behavior = (HandleToUlong( GetPropW( hwnd, prop ) ) & ~mask) | (values & mask);
+    return SetPropW( hwnd, prop, ULongToHandle( behavior ) );
+}
+
+/***********************************************************************
+ *		SetDialogDpiChangeBehavior (USER32.@)
+ */
+BOOL WINAPI SetDialogDpiChangeBehavior( HWND hwnd, DIALOG_DPI_CHANGE_BEHAVIORS mask, DIALOG_DPI_CHANGE_BEHAVIORS values )
+{
+    TRACE( "%p, %#x, %#x\n", hwnd, mask, values );
+    return set_dpi_change_behavior( hwnd, dialog_dpi_change_behavior_prop, mask, values );
+}
+
+/***********************************************************************
+ *		GetDialogDpiChangeBehavior (USER32.@)
+ */
+DIALOG_DPI_CHANGE_BEHAVIORS WINAPI GetDialogDpiChangeBehavior( HWND hwnd )
+{
+    TRACE( "%p\n", hwnd );
+    return HandleToUlong( GetPropW( hwnd, dialog_dpi_change_behavior_prop ) );
+}
+
+/***********************************************************************
+ *		SetDialogControlDpiChangeBehavior (USER32.@)
+ */
+BOOL WINAPI SetDialogControlDpiChangeBehavior( HWND hwnd, DIALOG_CONTROL_DPI_CHANGE_BEHAVIORS mask,
+                                               DIALOG_CONTROL_DPI_CHANGE_BEHAVIORS values )
+{
+    TRACE( "%p, %#x, %#x\n", hwnd, mask, values );
+    return set_dpi_change_behavior( hwnd, dialog_control_dpi_change_behavior_prop, mask, values );
+}
+
+/***********************************************************************
+ *		GetDialogControlDpiChangeBehavior (USER32.@)
+ */
+DIALOG_CONTROL_DPI_CHANGE_BEHAVIORS WINAPI GetDialogControlDpiChangeBehavior( HWND hwnd )
+{
+    TRACE( "%p\n", hwnd );
+    return HandleToUlong( GetPropW( hwnd, dialog_control_dpi_change_behavior_prop ) );
+}

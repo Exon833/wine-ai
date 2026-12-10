@@ -548,8 +548,8 @@
 # @ stub GetDesktopID
 @ stdcall GetDesktopWindow()
 @ stdcall GetDialogBaseUnits()
-# @ stub GetDialogControlDpiChangeBehavior
-# @ stub GetDialogDpiChangeBehavior
+@ stdcall GetDialogControlDpiChangeBehavior(long)
+@ stdcall GetDialogDpiChangeBehavior(long)
 @ stdcall GetDisplayAutoRotationPreferences(ptr)
 @ stdcall GetDisplayConfigBufferSizes(long ptr ptr) NtUserGetDisplayConfigBufferSizes
 @ stdcall GetDlgCtrlID(long)
@@ -1033,8 +1033,8 @@
 @ stdcall SetDebugErrorLevel(long)
 @ stdcall SetDeskWallpaper(str)
 # @ stub SetDesktopColorTransform
-# @ stub SetDialogControlDpiChangeBehavior
-# @ stub SetDialogDpiChangeBehavior
+@ stdcall SetDialogControlDpiChangeBehavior(long long long)
+@ stdcall SetDialogDpiChangeBehavior(long long long)
 @ stdcall SetDisplayAutoRotationPreferences(long)
 @ stdcall SetDisplayConfig(long ptr long ptr long)
 @ stdcall SetDlgItemInt(long long long long)
