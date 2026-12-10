@@ -19,6 +19,19 @@ All changes are general Wine fixes, never tied to one program.
 
 See `git log wine-11.0..` for the full list.
 
+> [!TIP]
+> **Contributions are welcome!** Bug reports, test results with your Windows programs,
+> and pull requests all help. AI-assisted work is welcome here.
+> Open an [issue](https://github.com/Exon833/wine-ai/issues) or a
+> [pull request](https://github.com/Exon833/wine-ai/pulls) on GitHub.
+>
+> Please keep to these rules:
+> - Fixes must be general Wine changes, not special cases for one program.
+> - Clean room only: no Microsoft source code, disassembly, leaked code or ReactOS code,
+>   whether you write the code yourself or with an AI tool.
+> - Contributions are under Wine's licence, LGPL-2.1-or-later.
+> - Never send code from this fork to WineHQ.
+
 ### Installing
 - Arch Linux: `packaging/aur/wine-ai-git` builds a package that installs **beside** the
   official wine, in `/opt/wine-ai`, and adds the `wine-ai` command.
