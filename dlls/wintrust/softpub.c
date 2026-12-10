@@ -162,7 +162,7 @@ static DWORD SOFTPUB_GetSIP(CRYPT_PROVIDER_DATA *data)
  * Calls data->pPDSip->pSip->pfGet to construct data->hMsg.
  */
 static DWORD SOFTPUB_GetMessageFromFile(CRYPT_PROVIDER_DATA *data, HANDLE file,
- LPCWSTR filePath)
+ LPCWSTR filePath, MS_ADDINFO_BLOB *blob)
 {
     DWORD err = ERROR_SUCCESS;
     BOOL ret;
@@ -179,6 +179,11 @@ static DWORD SOFTPUB_GetMessageFromFile(CRYPT_PROVIDER_DATA *data, HANDLE file,
     data->pPDSip->psSipSubjectInfo->hFile = file;
     data->pPDSip->psSipSubjectInfo->pwsFileName = filePath;
     data->pPDSip->psSipSubjectInfo->hProv = data->hProv;
+    if (blob)
+    {
+        data->pPDSip->psSipSubjectInfo->dwUnionChoice = MSSIP_ADDINFO_BLOB;
+        data->pPDSip->psSipSubjectInfo->psBlob = blob;
+    }
     ret = data->pPDSip->pSip->pfGet(data->pPDSip->psSipSubjectInfo,
      &data->dwEncoding, 0, &size, 0);
     if (!ret)
@@ -533,7 +538,7 @@ static DWORD SOFTPUB_LoadFileMessage(CRYPT_PROVIDER_DATA *data)
     if (err)
         goto error;
     err = SOFTPUB_GetMessageFromFile(data, data->pWintrustData->pFile->hFile,
-     data->pWintrustData->pFile->pcwszFilePath);
+     data->pWintrustData->pFile->pcwszFilePath, NULL);
     if (err)
         goto error;
     err = SOFTPUB_CreateStoreFromMessage(data);
@@ -582,7 +587,7 @@ static DWORD SOFTPUB_LoadCatalogMessage(CRYPT_PROVIDER_DATA *data)
     if (err)
         goto error;
     err = SOFTPUB_GetMessageFromFile(data, catalog,
-     data->pWintrustData->pCatalog->pcwszCatalogFilePath);
+     data->pWintrustData->pCatalog->pcwszCatalogFilePath, NULL);
     if (err)
         goto error;
     err = SOFTPUB_CreateStoreFromMessage(data);
@@ -592,6 +597,31 @@ static DWORD SOFTPUB_LoadCatalogMessage(CRYPT_PROVIDER_DATA *data)
     /* FIXME: this loads the catalog file, but doesn't validate the member. */
 error:
     CloseHandle(catalog);
+    return err;
+}
+
+static DWORD SOFTPUB_LoadBlobMessage(CRYPT_PROVIDER_DATA *data)
+{
+    WINTRUST_BLOB_INFO *info = data->pWintrustData->pBlob;
+    MS_ADDINFO_BLOB *blob;
+    DWORD err;
+
+    if (!info)
+        return ERROR_INVALID_PARAMETER;
+    data->pPDSip->gSubject = info->gSubject;
+    if ((err = SOFTPUB_GetSIP(data)))
+        return err;
+    if (!(blob = data->psPfns->pfnAlloc(sizeof(*blob))))
+        return ERROR_OUTOFMEMORY;
+    blob->cbStruct = sizeof(*blob);
+    blob->cbMemObject = info->cbMemObject;
+    blob->pbMemObject = info->pbMemObject;
+    blob->cbMemSignedMsg = info->cbMemSignedMsg;
+    blob->pbMemSignedMsg = info->pbMemSignedMsg;
+    if (!(err = SOFTPUB_GetMessageFromFile(data, NULL, info->pcwszDisplayName, blob)) &&
+        !(err = SOFTPUB_CreateStoreFromMessage(data)))
+        err = SOFTPUB_DecodeInnerContent(data);
+    /* shortcut: the blob is only the signature, its subject digest is checked by the caller */
     return err;
 }
 
@@ -614,6 +644,9 @@ HRESULT WINAPI SoftpubLoadMessage(CRYPT_PROVIDER_DATA *data)
         break;
     case WTD_CHOICE_CATALOG:
         err = SOFTPUB_LoadCatalogMessage(data);
+        break;
+    case WTD_CHOICE_BLOB:
+        err = SOFTPUB_LoadBlobMessage(data);
         break;
     default:
         FIXME("unimplemented for %ld\n", data->pWintrustData->dwUnionChoice);
@@ -700,6 +733,46 @@ static LPCSTR filetime_to_str(const FILETIME *time)
     return date;
 }
 
+#define szOID_RFC3161_counterSign "1.3.6.1.4.1.311.3.3.1"
+
+/* RFC 3161 timestamp token: a SignedData whose content is a TSTInfo, genTime is its 5th field */
+static BOOL WINTRUST_GetTimeFromRFC3161(const CRYPT_ATTR_BLOB *token, FILETIME *time)
+{
+    static const DWORD encoding = X509_ASN_ENCODING | PKCS_7_ASN_ENCODING;
+    CRYPT_SEQUENCE_OF_ANY *tst = NULL;
+    CRYPT_DATA_BLOB *octets = NULL;
+    DWORD size = 0, time_size = sizeof(*time);
+    BYTE *content = NULL;
+    HCRYPTMSG msg;
+    BOOL ret = FALSE;
+
+    if (!(msg = CryptMsgOpenToDecode(encoding, 0, 0, 0, NULL, NULL)))
+        return FALSE;
+    if (CryptMsgUpdate(msg, token->pbData, token->cbData, TRUE) &&
+        CryptMsgGetParam(msg, CMSG_CONTENT_PARAM, 0, NULL, &size) &&
+        (content = malloc(size)) &&
+        CryptMsgGetParam(msg, CMSG_CONTENT_PARAM, 0, content, &size))
+    {
+        /* CMS wraps the TSTInfo in an OCTET STRING */
+        if (size && content[0] == 0x04 /* OCTET STRING */ &&
+            CryptDecodeObjectEx(encoding, X509_OCTET_STRING, content, size,
+             CRYPT_DECODE_ALLOC_FLAG, NULL, &octets, &size))
+            ret = CryptDecodeObjectEx(encoding, X509_SEQUENCE_OF_ANY, octets->pbData,
+             octets->cbData, CRYPT_DECODE_ALLOC_FLAG, NULL, &tst, &size);
+        else
+            ret = CryptDecodeObjectEx(encoding, X509_SEQUENCE_OF_ANY, content, size,
+             CRYPT_DECODE_ALLOC_FLAG, NULL, &tst, &size);
+        ret = ret && tst->cValue > 4 && CryptDecodeObjectEx(encoding, X509_CHOICE_OF_TIME,
+         tst->rgValue[4].pbData, tst->rgValue[4].cbData, 0, NULL, time, &time_size);
+    }
+    LocalFree(tst);
+    LocalFree(octets);
+    free(content);
+    CryptMsgClose(msg);
+    TRACE("returning %d\n", ret);
+    return ret;
+}
+
 static FILETIME WINTRUST_GetTimeFromSigner(const CRYPT_PROVIDER_DATA *data,
  const CMSG_SIGNER_INFO *signerInfo)
 {
@@ -732,6 +805,16 @@ static FILETIME WINTRUST_GetTimeFromSigner(const CRYPT_PROVIDER_DATA *data,
                     LocalFree(counterSignerInfo);
                 }
             }
+        }
+        else if (!strcmp(signerInfo->UnauthAttrs.rgAttr[i].pszObjId,
+         szOID_RFC3161_counterSign))
+        {
+            const CRYPT_ATTRIBUTE *attr = &signerInfo->UnauthAttrs.rgAttr[i];
+            DWORD j;
+
+            /* FIXME: need to verify the timestamp signature too */
+            for (j = 0; !foundTimeStamp && j < attr->cValue; j++)
+                foundTimeStamp = WINTRUST_GetTimeFromRFC3161(&attr->rgValue[j], &time);
         }
     }
     if (!foundTimeStamp)

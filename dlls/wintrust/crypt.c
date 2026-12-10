@@ -1611,6 +1611,33 @@ static BOOL WINTRUST_GetSignedMsgFromCatFile(SIP_SUBJECTINFO *pSubjectInfo,
     return ret;
 }
 
+/* AppX P7X signature: "PKCX" followed by a PKCS #7 SignedData, only as a memory blob */
+static BOOL WINTRUST_GetSignedMsgFromP7xBlob(SIP_SUBJECTINFO *pSubjectInfo,
+ DWORD *pdwEncodingType, DWORD dwIndex, DWORD *pcbSignedDataMsg,
+ BYTE *pbSignedDataMsg)
+{
+    const MS_ADDINFO_BLOB *blob = pSubjectInfo->psBlob;
+    DWORD size;
+
+    if (pSubjectInfo->dwUnionChoice != MSSIP_ADDINFO_BLOB || !blob || dwIndex ||
+        blob->cbMemObject < 4 || memcmp(blob->pbMemObject, "PKCX", 4))
+    {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    size = blob->cbMemObject - 4;
+    *pdwEncodingType = X509_ASN_ENCODING | PKCS_7_ASN_ENCODING;
+    if (pbSignedDataMsg && *pcbSignedDataMsg < size)
+    {
+        *pcbSignedDataMsg = size;
+        SetLastError(ERROR_INSUFFICIENT_BUFFER);
+        return FALSE;
+    }
+    *pcbSignedDataMsg = size;
+    if (pbSignedDataMsg) memcpy(pbSignedDataMsg, blob->pbMemObject + 4, size);
+    return TRUE;
+}
+
 /* GUIDs used by CryptSIPGetSignedDataMsg and CryptSIPPutSignedDataMsg */
 static const GUID unknown = { 0xC689AAB8, 0x8E78, 0x11D0, { 0x8C,0x47,
     0x00,0xC0,0x4F,0xC2,0x95,0xEE } };
@@ -1618,6 +1645,8 @@ static const GUID cabGUID = { 0xC689AABA, 0x8E78, 0x11D0, { 0x8C,0x47,
     0x00,0xC0,0x4F,0xC2,0x95,0xEE } };
 static const GUID catGUID = { 0xDE351A43, 0x8E59, 0x11D0, { 0x8C,0x47,
      0x00,0xC0,0x4F,0xC2,0x95,0xEE }};
+static const GUID p7xGUID = { 0x5598CFF1, 0x68DB, 0x4340, { 0xB5,0x7F,
+     0x1C,0xAC,0xF8,0x8C,0x9A,0x51 }};
 
 /***********************************************************************
  *      CryptSIPGetSignedDataMsg  (WINTRUST.@)
@@ -1644,6 +1673,9 @@ BOOL WINAPI CryptSIPGetSignedDataMsg(SIP_SUBJECTINFO* pSubjectInfo, DWORD* pdwEn
          dwIndex, pcbSignedDataMsg, pbSignedDataMsg);
     else if (!memcmp(pSubjectInfo->pgSubjectType, &catGUID, sizeof(catGUID)))
         ret = WINTRUST_GetSignedMsgFromCatFile(pSubjectInfo, pdwEncodingType,
+         dwIndex, pcbSignedDataMsg, pbSignedDataMsg);
+    else if (!memcmp(pSubjectInfo->pgSubjectType, &p7xGUID, sizeof(p7xGUID)))
+        ret = WINTRUST_GetSignedMsgFromP7xBlob(pSubjectInfo, pdwEncodingType,
          dwIndex, pcbSignedDataMsg, pbSignedDataMsg);
     else
     {
