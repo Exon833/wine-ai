@@ -1424,15 +1424,42 @@ static int ProcessWindowsFileProtection(void)
     return 1;
 }
 
+/* As on Windows, services.exe and the services it starts run in session 0;
+ * programs such as .NET and Go services check this. Returns NULL on failure. */
+static HANDLE create_session0_token(void)
+{
+    TOKEN_PRIVILEGES tcb_privilege = { 1, {{ { SE_TCB_PRIVILEGE, 0 }, SE_PRIVILEGE_ENABLED }} };
+    HANDLE process_token, session0_token = NULL;
+    DWORD session_id = 0;
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_ADJUST_PRIVILEGES, &process_token))
+        return NULL;
+    AdjustTokenPrivileges(process_token, FALSE, &tcb_privilege, 0, NULL, NULL);
+    if (DuplicateTokenEx(process_token, TOKEN_ALL_ACCESS, NULL, SecurityImpersonation, TokenPrimary, &session0_token)
+        && !SetTokenInformation(session0_token, TokenSessionId, &session_id, sizeof(session_id)))
+    {
+        WINE_WARN("Couldn't move the services token to session 0: error %lu\n", GetLastError());
+        CloseHandle(session0_token);
+        session0_token = NULL;
+    }
+    CloseHandle(process_token);
+    return session0_token;
+}
+
 static BOOL start_services_process(void)
 {
     static const WCHAR svcctl_started_event[] = SVCCTL_STARTED_EVENT;
     PROCESS_INFORMATION pi;
     STARTUPINFOW si = { sizeof(si) };
-    HANDLE wait_handles[2];
+    HANDLE wait_handles[2], session0_token = create_session0_token();
+    BOOL started;
 
-    if (!CreateProcessW(L"C:\\windows\\system32\\services.exe", NULL,
-                        NULL, NULL, TRUE, DETACHED_PROCESS, NULL, NULL, &si, &pi))
+    /* session 0 has no visible window station of its own */
+    si.lpDesktop = (WCHAR *)L"__wineservice_winstation\\Default";
+    started = CreateProcessAsUserW(session0_token, L"C:\\windows\\system32\\services.exe", NULL,
+                                   NULL, NULL, TRUE, DETACHED_PROCESS, NULL, NULL, &si, &pi);
+    if (session0_token) CloseHandle(session0_token);
+    if (!started)
     {
         WINE_ERR("Couldn't start services.exe: error %lu\n", GetLastError());
         return FALSE;
