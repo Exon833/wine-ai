@@ -21320,10 +21320,9 @@ static void check_format_support(ID3D11Device *device, const unsigned int *forma
 
         if (formats[i].fl_required <= feature_level)
         {
-            todo_wine_if (feature_flag == D3D11_FORMAT_SUPPORT_DISPLAY)
-                ok(supported || broken(warp),
-                        "Format %#x - %s not supported, format support %#x.\n",
-                        format, feature_name, format_support[format]);
+            ok(supported || broken(warp),
+                    "Format %#x - %s not supported, format support %#x.\n",
+                    format, feature_name, format_support[format]);
             continue;
         }
 

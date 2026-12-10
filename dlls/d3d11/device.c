@@ -4634,6 +4634,22 @@ static HRESULT STDMETHODCALLTYPE d3d11_device_CheckFormatSupport(ID3D11Device5 *
         {WINED3D_RTYPE_TEXTURE_2D, WINED3D_BIND_SHADER_RESOURCE, WINED3DUSAGE_QUERY_GENMIPMAP, D3D11_FORMAT_SUPPORT_MIP_AUTOGEN},
         {WINED3D_RTYPE_TEXTURE_2D, WINED3D_BIND_RENDER_TARGET, WINED3DUSAGE_QUERY_POSTPIXELSHADER_BLENDING, D3D11_FORMAT_SUPPORT_BLENDABLE},
     };
+    /* swapchain back buffer formats, and the feature level they need */
+    static const struct
+    {
+        DXGI_FORMAT format;
+        D3D_FEATURE_LEVEL feature_level;
+    }
+    display_formats[] =
+    {
+        {DXGI_FORMAT_R8G8B8A8_UNORM,             D3D_FEATURE_LEVEL_9_1},
+        {DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,        D3D_FEATURE_LEVEL_9_1},
+        {DXGI_FORMAT_B8G8R8A8_UNORM,             D3D_FEATURE_LEVEL_9_1},
+        {DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,        D3D_FEATURE_LEVEL_9_1},
+        {DXGI_FORMAT_R16G16B16A16_FLOAT,         D3D_FEATURE_LEVEL_10_0},
+        {DXGI_FORMAT_R10G10B10A2_UNORM,          D3D_FEATURE_LEVEL_10_0},
+        {DXGI_FORMAT_R10G10B10_XR_BIAS_A2_UNORM, D3D_FEATURE_LEVEL_11_0},
+    };
     HRESULT hr;
 
     FIXME("iface %p, format %u, format_support %p partial-stub!\n", iface, format, format_support);
@@ -4672,6 +4688,12 @@ static HRESULT STDMETHODCALLTYPE d3d11_device_CheckFormatSupport(ID3D11Device5 *
 
     if (feature_level < D3D_FEATURE_LEVEL_10_0)
         *format_support &= ~D3D11_FORMAT_SUPPORT_BUFFER;
+
+    for (i = 0; i < ARRAY_SIZE(display_formats); ++i)
+    {
+        if (format == display_formats[i].format && feature_level >= display_formats[i].feature_level)
+            *format_support |= D3D11_FORMAT_SUPPORT_DISPLAY;
+    }
 
     if (*format_support & (D3D11_FORMAT_SUPPORT_TEXTURE1D
             | D3D11_FORMAT_SUPPORT_TEXTURE2D | D3D11_FORMAT_SUPPORT_TEXTURE3D))
