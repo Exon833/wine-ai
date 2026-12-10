@@ -3157,6 +3157,65 @@ todo_wine {
     }
 }
 
+static void test_config_private_path(void)
+{
+    static const char app_manifest[] =
+        "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">"
+        "<assemblyIdentity version=\"1.0.0.0\" name=\"Wine.Test.App\"/>"
+        "<dependency><dependentAssembly>"
+        "<assemblyIdentity type=\"win32\" name=\"ppdep\" version=\"1.0.0.0\"/>"
+        "</dependentAssembly></dependency></assembly>";
+    static const char dep_manifest[] =
+        "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">"
+        "<assemblyIdentity type=\"win32\" name=\"ppdep\" version=\"1.0.0.0\"/></assembly>";
+    static const char config[] =
+        "<configuration><windows><assemblyBinding xmlns=\"urn:schemas-microsoft-com:asm.v1\">"
+        "<probing privatePath=\"bin;lib\"/></assemblyBinding></windows></configuration>";
+    char dir[MAX_PATH], app[MAX_PATH], path[MAX_PATH];
+    ACTCTXA actctx = { sizeof(actctx) };
+    HANDLE handle, update;
+
+    GetTempPathA(ARRAY_SIZE(dir), dir);
+    strcat(dir, "pp_test\\");
+    CreateDirectoryA(dir, NULL);
+    sprintf(app, "%sapp.exe", dir);
+    GetModuleFileNameA(NULL, path, ARRAY_SIZE(path));
+    ok(CopyFileA(path, app, FALSE), "CopyFile failed: %lu\n", GetLastError());
+    update = BeginUpdateResourceA(app, FALSE);
+    ok(update != NULL, "BeginUpdateResource failed: %lu\n", GetLastError());
+    UpdateResourceA(update, (LPCSTR)RT_MANIFEST, MAKEINTRESOURCEA(1), 0, (void *)app_manifest, strlen(app_manifest));
+    ok(EndUpdateResourceA(update, FALSE), "EndUpdateResource failed: %lu\n", GetLastError());
+    sprintf(path, "%slib", dir);
+    CreateDirectoryA(path, NULL);
+    sprintf(path, "%slib\\ppdep", dir);
+    CreateDirectoryA(path, NULL);
+    strcat(path, "\\ppdep.manifest");
+    create_manifest_file(path, dep_manifest, -1, NULL, NULL);
+
+    actctx.dwFlags = ACTCTX_FLAG_RESOURCE_NAME_VALID | ACTCTX_FLAG_APPLICATION_NAME_VALID;
+    actctx.lpSource = app;
+    actctx.lpResourceName = MAKEINTRESOURCEA(1);
+    actctx.lpApplicationName = dir;
+    handle = CreateActCtxA(&actctx);
+    ok(handle == INVALID_HANDLE_VALUE, "dependency found without a configuration file\n");
+
+    sprintf(path, "%sapp.exe.config", dir);
+    create_manifest_file(path, config, -1, NULL, NULL);
+    handle = CreateActCtxA(&actctx);
+    ok(handle != INVALID_HANDLE_VALUE, "CreateActCtx error %lu\n", GetLastError());
+    if (handle != INVALID_HANDLE_VALUE) ReleaseActCtx(handle);
+
+    DeleteFileA(path);
+    sprintf(path, "%slib\\ppdep\\ppdep.manifest", dir);
+    DeleteFileA(path);
+    sprintf(path, "%slib\\ppdep", dir);
+    RemoveDirectoryA(path);
+    sprintf(path, "%slib", dir);
+    RemoveDirectoryA(path);
+    DeleteFileA(app);
+    RemoveDirectoryA(dir);
+}
+
 static void test_CreateActCtx_share_mode(void)
 {
     WCHAR tmp_manifest_pathname[MAX_PATH];
@@ -4800,6 +4859,7 @@ START_TEST(actctx)
     test_actctx();
     test_create_fail();
     test_CreateActCtx();
+    test_config_private_path();
     test_CreateActCtx_share_mode();
     test_findsectionstring();
     test_ZombifyActCtx();

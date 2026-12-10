@@ -590,6 +590,7 @@ struct actctx_loader
     struct assembly_identity *dependencies;
     unsigned int              num_dependencies;
     unsigned int              allocated_dependencies;
+    WCHAR                    *private_path;  /* <probing privatePath> of the application configuration file */
 };
 
 static const xmlstr_t empty_xmlstr;
@@ -1005,6 +1006,7 @@ static void free_depend_manifests(struct actctx_loader* acl)
     for (i = 0; i < acl->num_dependencies; i++)
         free_assembly_identity(&acl->dependencies[i]);
     RtlFreeHeap(GetProcessHeap(), 0, acl->dependencies);
+    RtlFreeHeap(GetProcessHeap(), 0, acl->private_path);
 }
 
 static WCHAR *build_assembly_dir(struct assembly_identity* ai)
@@ -3369,13 +3371,90 @@ done:
     return status;
 }
 
+/* find configuration/windows/assemblyBinding/probing privatePath */
+static WCHAR *parse_private_path( xmlbuf_t *xmlbuf, const struct xml_elem *parent, unsigned int depth )
+{
+    static const WCHAR *names[] = { L"configuration", L"windows", L"assemblyBinding", L"probing" };
+    struct xml_elem elem;
+    struct xml_attr attr;
+    WCHAR *ret = NULL;
+    BOOL end = FALSE;
+
+    while (!ret && next_xml_elem( xmlbuf, &elem, parent ))
+    {
+        if (!depth && xmlstr_cmp( &elem.name, L"?xml" ))
+        {
+            if (!parse_xml_header( xmlbuf )) break;
+        }
+        else if (!xmlstr_cmp( &elem.name, names[depth] )) parse_unknown_elem( xmlbuf, &elem );
+        else if (depth == ARRAY_SIZE(names) - 1)
+        {
+            while (next_xml_attr( xmlbuf, &attr, &end ))
+                if (!ret && xml_attr_cmp( &attr, L"privatePath" )) ret = xmlstrdupW( &attr.value );
+            if (!ret && !end) parse_unknown_elem( xmlbuf, &elem );
+        }
+        else
+        {
+            while (next_xml_attr( xmlbuf, &attr, &end ));
+            if (!end) ret = parse_private_path( xmlbuf, &elem, depth + 1 );
+        }
+    }
+    return ret;
+}
+
+/* read the probing privatePath of the configuration file of a manifest resource (Windows 7+) */
+static WCHAR *get_private_path( const WCHAR *module, ULONG_PTR resid )
+{
+    FILE_END_OF_FILE_INFORMATION info;
+    struct xml_elem parent = {};
+    UNICODE_STRING nameW;
+    IO_STATUS_BLOCK io;
+    WCHAR path[MAX_PATH], *buffer, *ret = NULL;
+    xmlbuf_t xmlbuf = {};
+    HANDLE file;
+    char *data;
+    DWORD len;
+
+    /* app.exe.config for resource 1, app.exe.<id>.config otherwise */
+    if (resid == 1) swprintf( path, ARRAY_SIZE(path), L"%s.config", module );
+    else swprintf( path, ARRAY_SIZE(path), L"%s.%u.config", module, (unsigned int)resid );
+    if (!RtlDosPathNameToNtPathName_U( path, &nameW, NULL, NULL )) return NULL;
+    if (open_nt_file( &file, &nameW ))
+    {
+        RtlFreeUnicodeString( &nameW );
+        return NULL;
+    }
+    RtlFreeUnicodeString( &nameW );
+
+    /* shortcut: config files are read as UTF-8, add UTF-16 if an application needs it */
+    if (!NtQueryInformationFile( file, &io, &info, sizeof(info), FileEndOfFileInformation ) &&
+        info.EndOfFile.QuadPart < 0x100000 &&
+        (data = RtlAllocateHeap( GetProcessHeap(), 0, info.EndOfFile.QuadPart )))
+    {
+        if (!NtReadFile( file, 0, NULL, NULL, &io, data, info.EndOfFile.QuadPart, NULL, NULL ) &&
+            !RtlUTF8ToUnicodeN( NULL, 0, &len, data, io.Information ) &&
+            (buffer = RtlAllocateHeap( GetProcessHeap(), 0, len )))
+        {
+            RtlUTF8ToUnicodeN( buffer, len, &len, data, io.Information );
+            xmlbuf.ptr = buffer;
+            xmlbuf.end = buffer + len / sizeof(WCHAR);
+            ret = parse_private_path( &xmlbuf, &parent, 0 );
+            RtlFreeHeap( GetProcessHeap(), 0, buffer );
+        }
+        RtlFreeHeap( GetProcessHeap(), 0, data );
+    }
+    NtClose( file );
+    TRACE( "%s privatePath %s\n", debugstr_w(path), debugstr_w(ret) );
+    return ret;
+}
+
 static NTSTATUS lookup_assembly(struct actctx_loader* acl,
                                 struct assembly_identity* ai)
 {
-    WCHAR *buffer, *p, *directory;
+    WCHAR *buffer, *p, *directory, *dir, *next;
     const WCHAR *lang = ai->language;
     NTSTATUS status;
-    DWORD len, total;
+    DWORD len, total, dir_len;
 
     TRACE( "looking for name=%s version=%s arch=%s lang=%s\n",
            debugstr_w(ai->name), debugstr_version(&ai->version),
@@ -3388,6 +3467,7 @@ static NTSTATUS lookup_assembly(struct actctx_loader* acl,
     len = max(RtlGetFullPathName_U(acl->actctx->assemblies->manifest.info, 0, NULL, NULL) / sizeof(WCHAR),
         wcslen(acl->actctx->appdir.info));
     total = len + 2 * wcslen(ai->name) + wcslen(lang) + 12;
+    if (acl->private_path) total += wcslen(acl->private_path);
 
     if (!(buffer = RtlAllocateHeap( GetProcessHeap(), 0, total * sizeof(WCHAR) ))) return STATUS_NO_MEMORY;
 
@@ -3414,6 +3494,19 @@ static NTSTATUS lookup_assembly(struct actctx_loader* acl,
     swprintf( buffer, total, L"%s%s\\", acl->actctx->appdir.info, ai->name );
     status = open_manifest_file( acl, ai, lang, directory, buffer, total );
     if (status != STATUS_SXS_ASSEMBLY_NOT_FOUND) goto done;
+
+    /* then the same in each ';'-separated privatePath directory, relative to 'appdir' */
+    for (dir = acl->private_path; dir && *dir; dir = next ? next + 1 : NULL)
+    {
+        dir_len = (next = wcschr( dir, ';' )) ? next - dir : wcslen( dir );
+        swprintf( buffer, total, L"%s%.*s\\", acl->actctx->appdir.info, (int)dir_len, dir );
+        status = open_manifest_file( acl, ai, lang, directory, buffer, total );
+        if (status != STATUS_SXS_ASSEMBLY_NOT_FOUND) goto done;
+
+        swprintf( buffer, total, L"%s%.*s\\%s\\", acl->actctx->appdir.info, (int)dir_len, dir, ai->name );
+        status = open_manifest_file( acl, ai, lang, directory, buffer, total );
+        if (status != STATUS_SXS_ASSEMBLY_NOT_FOUND) goto done;
+    }
 
     if (RtlGetFullPathName_U( acl->actctx->assemblies->manifest.info, len * sizeof(WCHAR), buffer, &p ))
     {
@@ -5388,6 +5481,7 @@ NTSTATUS WINAPI RtlCreateActivationContext( ACTIVATION_CONTEXT **new_actctx, con
     acl.dependencies = NULL;
     acl.num_dependencies = 0;
     acl.allocated_dependencies = 0;
+    acl.private_path = NULL;
 
     if (pActCtx->dwFlags & ACTCTX_FLAG_LANGID_VALID) lang = pActCtx->wLangId;
     if (pActCtx->dwFlags & ACTCTX_FLAG_ASSEMBLY_DIRECTORY_VALID) directory = pActCtx->lpAssemblyDirectory;
@@ -5421,6 +5515,9 @@ NTSTATUS WINAPI RtlCreateActivationContext( ACTIVATION_CONTEXT **new_actctx, con
     if (file) NtClose( file );
     RtlFreeUnicodeString( &nameW );
 
+    if (status == STATUS_SUCCESS && (pActCtx->dwFlags & ACTCTX_FLAG_RESOURCE_NAME_VALID) &&
+        !((ULONG_PTR)pActCtx->lpResourceName >> 16) && actctx->assemblies->manifest.info)
+        acl.private_path = get_private_path( actctx->assemblies->manifest.info, (ULONG_PTR)pActCtx->lpResourceName );
     if (status == STATUS_SUCCESS) status = parse_depend_manifests(&acl);
     free_depend_manifests( &acl );
 
