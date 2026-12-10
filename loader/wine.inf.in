@@ -1314,6 +1314,7 @@ windows.networking.winmd
 windows.perception.winmd
 windows.storage.winmd
 windows.system.winmd
+windows.ui.viewmanagement.winmd
 windows.ui.winmd
 windows.ui.xaml.winmd
 
