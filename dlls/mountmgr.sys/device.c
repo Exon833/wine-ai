@@ -1767,6 +1767,21 @@ static NTSTATUS WINAPI harddisk_query_volume( DEVICE_OBJECT *device, IRP *irp )
 
         break;
     }
+    case FileFsDeviceInformation:
+    {
+        FILE_FS_DEVICE_INFORMATION *info = irp->AssociatedIrp.SystemBuffer;
+
+        if (length < sizeof(FILE_FS_DEVICE_INFORMATION))
+        {
+            status = STATUS_INFO_LENGTH_MISMATCH;
+            break;
+        }
+        info->DeviceType = device->DeviceType;
+        info->Characteristics = device->Characteristics;
+        io->Information = sizeof(*info);
+        status = STATUS_SUCCESS;
+        break;
+    }
 
     default:
         FIXME("Unsupported volume query %x\n", irpsp->Parameters.QueryVolume.FsInformationClass);
