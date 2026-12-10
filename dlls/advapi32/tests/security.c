@@ -1746,6 +1746,35 @@ static TOKEN_PRIMARY_GROUP *get_alloc_token_primary_group( HANDLE token )
     return token_primary_group;
 }
 
+static void test_service_sid_lookup(void)
+{
+    WCHAR name[64], domain[64];
+    DWORD sid_size, name_size, domain_size;
+    SID_NAME_USE use;
+    char sid_buffer[SECURITY_MAX_SID_SIZE];
+    SID *sid = (SID *)sid_buffer;
+    BOOL ret;
+
+    /* NT SERVICE\name: S-1-5-80 and the SHA-1 of the service name, for installed services */
+    sid_size = sizeof(sid_buffer);
+    domain_size = ARRAY_SIZE(domain);
+    ret = LookupAccountNameW(NULL, L"NT SERVICE\\PlugPlay", sid, &sid_size, domain, &domain_size, &use);
+    ok(ret, "LookupAccountNameW failed with error %lu\n", GetLastError());
+    if (!ret) return;
+    ok(use == SidTypeWellKnownGroup, "got use %d\n", use);
+    ok(!wcsicmp(domain, L"NT SERVICE"), "got domain %s\n", wine_dbgstr_w(domain));
+    ok(sid->SubAuthorityCount == 6 && sid->SubAuthority[0] == SECURITY_SERVICE_ID_BASE_RID,
+       "got %u subauthorities, first %lu\n", sid->SubAuthorityCount, sid->SubAuthority[0]);
+
+    name_size = ARRAY_SIZE(name);
+    domain_size = ARRAY_SIZE(domain);
+    ret = LookupAccountSidW(NULL, sid, name, &name_size, domain, &domain_size, &use);
+    ok(ret, "LookupAccountSidW failed with error %lu\n", GetLastError());
+    ok(!wcsicmp(name, L"PlugPlay"), "got name %s\n", wine_dbgstr_w(name));
+    ok(!wcsicmp(domain, L"NT SERVICE"), "got domain %s\n", wine_dbgstr_w(domain));
+    ok(use == SidTypeWellKnownGroup, "got use %d\n", use);
+}
+
 /* test GetTokenInformation for the various attributes */
 static void test_token_attr(void)
 {
@@ -1787,6 +1816,53 @@ static void test_token_attr(void)
     SetLastError(0xdeadbeef);
     ret = OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &Token);
     ok(ret, "OpenProcessToken failed with error %ld\n", GetLastError());
+
+    /* restricted SIDs: a normal process token has none */
+    SetLastError(0xdeadbeef);
+    Size = 0;
+    ret = GetTokenInformation(Token, TokenRestrictedSids, NULL, 0, &Size);
+    ok(!ret && GetLastError() == ERROR_INSUFFICIENT_BUFFER,
+       "GetTokenInformation(TokenRestrictedSids) returned %d, error %ld\n", ret, GetLastError());
+    Groups = HeapAlloc(GetProcessHeap(), 0, Size);
+    ret = GetTokenInformation(Token, TokenRestrictedSids, Groups, Size, &Size);
+    ok(ret, "GetTokenInformation(TokenRestrictedSids) failed with error %ld\n", GetLastError());
+    ok(!Groups->GroupCount, "got %ld restricted SIDs\n", Groups->GroupCount);
+    HeapFree(GetProcessHeap(), 0, Groups);
+    ok(!IsTokenRestricted(Token), "process token is restricted\n");
+
+    /* groups and privileges: the user's SID first, then the groups; the token's privileges */
+    {
+        TOKEN_GROUPS_AND_PRIVILEGES *all;
+        DWORD group_count, privilege_count;
+        DWORD buffer[1024];
+
+        ret = GetTokenInformation(Token, TokenGroups, buffer, sizeof(buffer), &Size);
+        ok(ret, "GetTokenInformation(TokenGroups) failed with error %ld\n", GetLastError());
+        group_count = ((TOKEN_GROUPS *)buffer)->GroupCount;
+        ret = GetTokenInformation(Token, TokenPrivileges, buffer, sizeof(buffer), &Size);
+        ok(ret, "GetTokenInformation(TokenPrivileges) failed with error %ld\n", GetLastError());
+        privilege_count = ((TOKEN_PRIVILEGES *)buffer)->PrivilegeCount;
+        ret = GetTokenInformation(Token, TokenUser, buffer, sizeof(buffer), &Size);
+        ok(ret, "GetTokenInformation(TokenUser) failed with error %ld\n", GetLastError());
+
+        SetLastError(0xdeadbeef);
+        Size = 0;
+        ret = GetTokenInformation(Token, TokenGroupsAndPrivileges, NULL, 0, &Size);
+        ok(!ret && GetLastError() == ERROR_INSUFFICIENT_BUFFER,
+           "GetTokenInformation(TokenGroupsAndPrivileges) returned %d, error %ld\n", ret, GetLastError());
+        all = HeapAlloc(GetProcessHeap(), 0, Size);
+        ret = GetTokenInformation(Token, TokenGroupsAndPrivileges, all, Size, &Size);
+        ok(ret, "GetTokenInformation(TokenGroupsAndPrivileges) failed with error %ld\n", GetLastError());
+        if (ret)
+        {
+            ok(all->SidCount == group_count + 1, "got %lu SIDs, expected %lu\n", all->SidCount, group_count + 1);
+            ok(EqualSid(all->Sids[0].Sid, ((TOKEN_USER *)buffer)->User.Sid), "first SID is not the user's\n");
+            ok(!all->RestrictedSidCount, "got %lu restricted SIDs\n", all->RestrictedSidCount);
+            ok(all->PrivilegeCount == privilege_count, "got %lu privileges, expected %lu\n",
+               all->PrivilegeCount, privilege_count);
+        }
+        HeapFree(GetProcessHeap(), 0, all);
+    }
 
     /* groups */
     /* insufficient buffer length */
@@ -8742,6 +8818,7 @@ START_TEST(security)
     test_FileSecurity();
     test_AccessCheck();
     test_token_attr();
+    test_service_sid_lookup();
     test_GetTokenInformation();
     test_LookupAccountSid();
     test_LookupAccountName();

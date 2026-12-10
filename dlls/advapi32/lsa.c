@@ -404,6 +404,8 @@ static BOOL lookup_name( LSA_UNICODE_STRING *name, SID *sid, DWORD *sid_size, WC
     ret = lookup_local_wellknown_name( name, sid, sid_size, domain, domain_size, use, handled );
     if (!*handled)
         ret = lookup_local_user_name( name, sid, sid_size, domain, domain_size, use, handled );
+    if (!*handled)
+        ret = lookup_service_name( name, sid, sid_size, domain, domain_size, use, handled );
 
     return ret;
 }

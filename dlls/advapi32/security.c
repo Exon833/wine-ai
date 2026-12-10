@@ -804,6 +804,70 @@ LookupAccountSidLocalA(
     return LookupAccountSidA(NULL, sid, account, accountSize, domain, domainSize, name_use);
 }
 
+/* Service SIDs ("NT SERVICE\name") are S-1-5-80 followed by the SHA-1 of the upper-case service name
+ * (UTF-16) as five subauthorities; they are looked up for installed services. */
+typedef struct
+{
+   ULONG Unknown[6];
+   ULONG State[5];
+   ULONG Count[2];
+   UCHAR Buffer[64];
+} SHA_CTX;
+
+extern void WINAPI A_SHAInit( SHA_CTX *context );
+extern void WINAPI A_SHAUpdate( SHA_CTX *context, const unsigned char *buffer, UINT size );
+extern void WINAPI A_SHAFinal( SHA_CTX *context, ULONG *result );
+
+static const WCHAR service_domain[] = L"NT SERVICE";
+
+static void make_service_sid( const WCHAR *name, DWORD name_len, MAX_SID *sid )
+{
+    SID_IDENTIFIER_AUTHORITY nt_authority = { SECURITY_NT_AUTHORITY };
+    WCHAR upper[MAX_PATH];
+    ULONG hash[5];
+    SHA_CTX context;
+    DWORD i;
+
+    for (i = 0; i < name_len && i < ARRAY_SIZE(upper); i++) upper[i] = RtlUpcaseUnicodeChar( name[i] );
+    A_SHAInit( &context );
+    A_SHAUpdate( &context, (const unsigned char *)upper, i * sizeof(WCHAR) );
+    A_SHAFinal( &context, hash );
+
+    InitializeSid( sid, &nt_authority, 6 );
+    sid->SubAuthority[0] = SECURITY_SERVICE_ID_BASE_RID;
+    for (i = 0; i < 5; i++) sid->SubAuthority[i + 1] = hash[i];
+}
+
+/* finds the installed service whose service SID is sid */
+static BOOL lookup_service_sid( PSID sid, WCHAR *name, DWORD name_size )
+{
+    SID_IDENTIFIER_AUTHORITY nt_authority = { SECURITY_NT_AUTHORITY };
+    WCHAR key_name[MAX_PATH];
+    MAX_SID service_sid;
+    DWORD index, len;
+    HKEY services;
+    BOOL found = FALSE;
+
+    if (memcmp( GetSidIdentifierAuthority( sid ), &nt_authority, sizeof(nt_authority) ) ||
+        *GetSidSubAuthorityCount( sid ) != 6 || *GetSidSubAuthority( sid, 0 ) != SECURITY_SERVICE_ID_BASE_RID)
+        return FALSE;
+    if (RegOpenKeyExW( HKEY_LOCAL_MACHINE, L"System\\CurrentControlSet\\Services", 0, KEY_ENUMERATE_SUB_KEYS, &services ))
+        return FALSE;
+    for (index = 0; !found; index++)
+    {
+        len = ARRAY_SIZE(key_name);
+        if (RegEnumKeyExW( services, index, key_name, &len, NULL, NULL, NULL, NULL )) break;
+        make_service_sid( key_name, len, &service_sid );
+        if (EqualSid( sid, &service_sid ))
+        {
+            lstrcpynW( name, key_name, name_size );
+            found = TRUE;
+        }
+    }
+    RegCloseKey( services );
+    return found;
+}
+
 /******************************************************************************
  * LookupAccountSidW [ADVAPI32.@]
  *
@@ -833,6 +897,7 @@ LookupAccountSidW(
     SID_NAME_USE use = 0;
     LPWSTR computer_name = NULL;
     LPWSTR account_name = NULL;
+    WCHAR service_name[MAX_PATH];
 
     TRACE("(%s,sid=%s,%p,%p(%lu),%p,%p(%lu),%p)\n",
 	  debugstr_w(system),debugstr_sid(sid),
@@ -937,6 +1002,12 @@ LookupAccountSidW(
                 }
             }
         }
+    }
+
+    if (dm == NULL && lookup_service_sid( sid, service_name, ARRAY_SIZE(service_name) )) {
+        dm = service_domain;
+        ac = service_name;
+        use = SidTypeWellKnownGroup;
     }
 
     if (dm) {
@@ -1320,6 +1391,48 @@ BOOL lookup_local_wellknown_name( const LSA_UNICODE_STRING *account_and_domain,
     return ret;
 }
 
+/*
+ * Helper function for LookupAccountNameW: NT SERVICE\name for installed services
+ */
+BOOL lookup_service_name( const LSA_UNICODE_STRING *account_and_domain, PSID Sid, LPDWORD cbSid,
+                          LPWSTR ReferencedDomainName, LPDWORD cchReferencedDomainName,
+                          PSID_NAME_USE peUse, BOOL *handled )
+{
+    DWORD sid_size, domain_len = ARRAY_SIZE(service_domain) - 1;
+    LSA_UNICODE_STRING account, domain;
+    WCHAR key_name[MAX_PATH + 40];
+    MAX_SID service_sid;
+    HKEY key;
+
+    *handled = FALSE;
+    split_domain_account( account_and_domain, &account, &domain );
+    if (!domain.Buffer || domain.Length != domain_len * sizeof(WCHAR) ||
+        wcsnicmp( domain.Buffer, service_domain, domain_len ) ||
+        !account.Length || account.Length >= MAX_PATH * sizeof(WCHAR))
+        return TRUE;
+    swprintf( key_name, ARRAY_SIZE(key_name), L"System\\CurrentControlSet\\Services\\%.*s",
+              (int)(account.Length / sizeof(WCHAR)), account.Buffer );
+    if (RegOpenKeyExW( HKEY_LOCAL_MACHINE, key_name, 0, KEY_QUERY_VALUE, &key )) return TRUE;
+    RegCloseKey( key );
+
+    *handled = TRUE;
+    make_service_sid( account.Buffer, account.Length / sizeof(WCHAR), &service_sid );
+    sid_size = GetLengthSid( &service_sid );
+    if (*cbSid < sid_size || *cchReferencedDomainName <= domain_len)
+    {
+        *cbSid = sid_size;
+        *cchReferencedDomainName = domain_len + 1;
+        SetLastError( ERROR_INSUFFICIENT_BUFFER );
+        return FALSE;
+    }
+    if (Sid) CopySid( *cbSid, Sid, &service_sid );
+    *cbSid = sid_size;
+    if (ReferencedDomainName) lstrcpyW( ReferencedDomainName, service_domain );
+    *cchReferencedDomainName = domain_len;
+    *peUse = SidTypeWellKnownGroup;
+    return TRUE;
+}
+
 BOOL lookup_local_user_name( const LSA_UNICODE_STRING *account_and_domain,
                              PSID Sid, LPDWORD cbSid,
                              LPWSTR ReferencedDomainName,
@@ -1408,6 +1521,11 @@ BOOL WINAPI LookupAccountNameW( LPCWSTR lpSystemName, LPCWSTR lpAccountName, PSI
     /* Check user names */
     ret = lookup_local_user_name( &account, Sid, cbSid, ReferencedDomainName,
                                   cchReferencedDomainName, peUse, &handled);
+    if (handled)
+        return ret;
+
+    ret = lookup_service_name( &account, Sid, cbSid, ReferencedDomainName,
+                               cchReferencedDomainName, peUse, &handled );
     if (handled)
         return ret;
 
