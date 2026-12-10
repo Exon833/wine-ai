@@ -209,6 +209,7 @@ void editor_get_selection_para_fmt( ME_TextEditor *editor, PARAFORMAT2 *fmt );
 void editor_mark_rewrap_all( ME_TextEditor *editor );
 void editor_set_default_para_fmt(ME_TextEditor *editor, PARAFORMAT2 *pFmt);
 BOOL editor_set_selection_para_fmt( ME_TextEditor *editor, const PARAFORMAT2 *fmt );
+void editor_set_range_para_fmt( ME_TextEditor *editor, int start, int end, const PARAFORMAT2 *fmt );
 void ME_MakeFirstParagraph(ME_TextEditor *editor, HDC hdc);
 void ME_DumpParaStyle(ME_Paragraph *s);
 void ME_DumpParaStyleToBuf(const PARAFORMAT2 *pFmt, char buf[2048]);
@@ -244,6 +245,7 @@ void ME_UpdateRepaint(ME_TextEditor *editor, BOOL update_now);
 void editor_ensure_visible( ME_TextEditor *editor, ME_Cursor *cursor );
 void ME_InvalidateSelection(ME_TextEditor *editor);
 BOOL ME_SetZoom(ME_TextEditor *editor, int numerator, int denominator);
+void editor_free_script_caches( ME_TextEditor *editor );
 int  ME_twips2pointsX(const ME_Context *c, int x);
 int  ME_twips2pointsY(const ME_Context *c, int y);
 

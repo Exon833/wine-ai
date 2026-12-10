@@ -1588,6 +1588,98 @@ static void test_EM_SETTEXTMODE(void)
   DestroyWindow(hwndRichEdit);
 }
 
+/* Line-to-line distance (EM_POSFROMCHAR of the second line minus the first) after setting a spacing rule. */
+static int line_distance_with_spacing(HWND hwnd, BYTE rule, LONG spacing_twips)
+{
+  PARAFORMAT2 fmt = { sizeof(fmt) };
+  POINTL first_line, second_line;
+
+  fmt.dwMask = PFM_LINESPACING;
+  fmt.bLineSpacingRule = rule;
+  fmt.dyLineSpacing = spacing_twips;
+  SendMessageA(hwnd, EM_SETSEL, 0, -1);
+  SendMessageA(hwnd, EM_SETPARAFORMAT, 0, (LPARAM)&fmt);
+  SendMessageA(hwnd, EM_POSFROMCHAR, (WPARAM)&first_line, 0);
+  SendMessageA(hwnd, EM_POSFROMCHAR, (WPARAM)&second_line, 9);
+  return second_line.y - first_line.y;
+}
+
+struct metafile_text
+{
+  int count;          /* text records seen */
+  DWORD align;        /* text alignment in effect for the first one */
+  POINTL reference;   /* its reference point */
+  RECTL rect;         /* the rectangle passed with it */
+};
+
+static int CALLBACK metafile_text_proc(HDC hdc, HANDLETABLE *handles, const ENHMETARECORD *record,
+                                       int handle_count, LPARAM param)
+{
+  struct metafile_text *info = (struct metafile_text *)param;
+
+  if (record->iType == EMR_SETTEXTALIGN && !info->count)
+    info->align = ((const EMRSETTEXTALIGN *)record)->iMode;
+  if (record->iType == EMR_EXTTEXTOUTW && !info->count++)
+  {
+    const EMREXTTEXTOUTW *text = (const EMREXTTEXTOUTW *)record;
+    info->reference = text->emrtext.ptlReference;
+    info->rect = text->emrtext.rcl;
+  }
+  return 1;
+}
+
+/* A control drawn into a metafile records each run from the top of its character cell, together with
+ * the rectangle of its row; programs that replay the metafile rely on both. */
+static void test_metafile_text_origin(void)
+{
+  struct metafile_text info = { 0 };
+  HWND hwnd = new_richedit(NULL);
+  HENHMETAFILE metafile;
+  HDC hdc;
+
+  SendMessageA(hwnd, WM_SETTEXT, 0, (LPARAM)"gy");
+  hdc = CreateEnhMetaFileW(NULL, NULL, NULL, NULL);
+  ok(hdc != NULL, "CreateEnhMetaFileW failed\n");
+  SendMessageA(hwnd, WM_PRINTCLIENT, (WPARAM)hdc, PRF_CLIENT);
+  metafile = CloseEnhMetaFile(hdc);
+  EnumEnhMetaFile(NULL, metafile, metafile_text_proc, &info, NULL);
+  DeleteEnhMetaFile(metafile);
+
+  ok(info.count > 0, "no text was recorded\n");
+  ok(!(info.align & (TA_BASELINE | TA_BOTTOM)), "text alignment %#lx is not TA_TOP\n", info.align);
+  ok(info.rect.bottom > info.rect.top, "no row rectangle: top %ld, bottom %ld\n", info.rect.top, info.rect.bottom);
+  ok(info.reference.y == info.rect.top, "reference y %ld is not the row's top %ld\n",
+     info.reference.y, info.rect.top);
+  DestroyWindow(hwnd);
+}
+
+/* Rules 3 ("at least") and 4 ("exactly") give the whole line-to-line distance in twips, zoomed once. */
+static void test_line_spacing_rules(void)
+{
+  HWND hwnd = new_richedit(NULL);
+  HDC screen = GetDC(NULL);
+  int dpi = GetDeviceCaps(screen, LOGPIXELSY), natural, distance;
+
+  ReleaseDC(NULL, screen);
+  SendMessageA(hwnd, WM_SETTEXT, 0, (LPARAM)"line one\rline two");
+  natural = line_distance_with_spacing(hwnd, 0, 0);
+  ok(natural > 0, "got natural line distance %d\n", natural);
+
+  distance = line_distance_with_spacing(hwnd, 4, 600);
+  ok(distance == MulDiv(600, dpi, 1440), "exactly: got %d, expected %d\n", distance, MulDiv(600, dpi, 1440));
+  distance = line_distance_with_spacing(hwnd, 3, 600);
+  ok(distance == max(MulDiv(600, dpi, 1440), natural), "at least, large: got %d, expected %d\n",
+     distance, max(MulDiv(600, dpi, 1440), natural));
+  distance = line_distance_with_spacing(hwnd, 3, 20);
+  ok(distance == natural, "at least, small: got %d, expected %d\n", distance, natural);
+
+  SendMessageA(hwnd, EM_SETZOOM, 2, 1);
+  distance = line_distance_with_spacing(hwnd, 4, 600);
+  ok(distance == MulDiv(1200, dpi, 1440), "exactly, zoom 2: got %d, expected %d\n", distance, MulDiv(1200, dpi, 1440));
+
+  DestroyWindow(hwnd);
+}
+
 static void test_SETPARAFORMAT(void)
 {
   HWND hwndRichEdit = new_richedit(NULL);
@@ -9289,6 +9381,8 @@ START_TEST( editor )
   test_word_movement_multiline();
   test_EM_CHARFROMPOS();
   test_SETPARAFORMAT();
+  test_line_spacing_rules();
+  test_metafile_text_origin();
   test_word_wrap();
   test_autoscroll();
   test_format_rect();

@@ -886,6 +886,24 @@ BOOL editor_set_selection_para_fmt( ME_TextEditor *editor, const PARAFORMAT2 *fm
     return TRUE;
 }
 
+/* Sets fmt (fields in fmt->dwMask) on every paragraph touched by the characters start .. end. */
+void editor_set_range_para_fmt( ME_TextEditor *editor, int start, int end, const PARAFORMAT2 *fmt )
+{
+    ME_Cursor start_cursor, end_cursor;
+    ME_Paragraph *para;
+
+    cursor_from_char_ofs( editor, start, &start_cursor );
+    cursor_from_char_ofs( editor, end > start ? end - 1 : end, &end_cursor );
+    for (para = start_cursor.para; ; para = para_next( para ))
+    {
+        para_set_fmt( editor, para, fmt );
+        if (para == end_cursor.para) break;
+    }
+    ME_WrapMarkedParagraphs( editor );
+    ME_UpdateScrollBar( editor );
+    ME_CommitUndo( editor );
+}
+
 static void para_copy_fmt( const ME_Paragraph *para, PARAFORMAT2 *fmt )
 {
     UINT size = fmt->cbSize;

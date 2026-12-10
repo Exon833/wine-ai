@@ -439,6 +439,18 @@ void select_style( ME_Context *c, ME_Style *s )
     return;
 }
 
+/* Uniscribe keeps the metrics of the font a style was first shaped with in its
+   SCRIPT_CACHE. A zoom change selects bigger or smaller fonts for the same styles, so
+   the caches are dropped; otherwise glyphs grow but keep the old advances (overlapping text). */
+void editor_free_script_caches( ME_TextEditor *editor )
+{
+    ME_Style *style;
+
+    LIST_FOR_EACH_ENTRY( style, &editor->style_list, ME_Style, entry )
+        ScriptFreeCache( &style->script_cache );
+    ScriptFreeCache( &editor->pBuffer->pDefaultStyle->script_cache );
+}
+
 void ME_DestroyStyle(ME_Style *s)
 {
   list_remove( &s->entry );

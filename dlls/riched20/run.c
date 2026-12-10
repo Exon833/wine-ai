@@ -722,7 +722,7 @@ SIZE ME_GetRunSizeCommon(ME_Context *c, const ME_Paragraph *para, ME_Run *run, i
       }
       else
       {
-        pos += lDefaultTab - (pos % lDefaultTab);
+        pos += c->editor->default_tab_twips - (pos % c->editor->default_tab_twips);
       }
       ppos = ME_twips2pointsX(c, pos);
       if (ppos > startx + run->pt.x) {

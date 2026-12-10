@@ -926,6 +926,53 @@ static void test_TxDraw(void)
     ITextHost_Release(host);
 }
 
+/* EM_SETZOOM after the text was laid out once: characters must move apart, not only grow. */
+static void test_zoom_after_layout(void)
+{
+    ITextServices *txtserv;
+    ITextDocument *txtdoc;
+    ITextRange *range;
+    ITextHost *host;
+    ITextHostTestImpl *host_impl;
+    RECT client = {0, 0, 400, 100};
+    LONG unzoomed_x, unzoomed_y, zoomed_x, zoomed_y;
+    LRESULT zoom_result;
+    HRESULT hr;
+
+    if (!init_texthost(&txtserv, &host))
+        return;
+    hr = ITextServices_QueryInterface( txtserv, &IID_ITextDocument, (void **)&txtdoc );
+    ok( hr == S_OK, "got %#lx\n", hr );
+    host_impl = impl_from_ITextHost( host );
+    host_impl->window = CreateWindowExA( 0, "static", NULL, WS_POPUP | WS_VISIBLE, 0, 0, 400, 400, 0, 0, 0, NULL );
+    host_impl->client_rect = client;
+    host_impl->props = TXTBIT_MULTILINE | TXTBIT_RICHTEXT;
+    ITextServices_OnTxPropertyBitsChange( txtserv, TXTBIT_CLIENTRECTCHANGE | TXTBIT_MULTILINE | TXTBIT_RICHTEXT,
+                                          host_impl->props );
+    hr = ITextServices_TxSetText( txtserv, L"WWWWWWWW" );
+    ok( hr == S_OK, "got %#lx\n", hr );
+    hr = ITextServices_OnTxInPlaceActivate( txtserv, &client );
+    ok( hr == S_OK, "got %#lx\n", hr );
+    hr = ITextDocument_Range( txtdoc, 4, 4, &range );
+    ok( hr == S_OK, "got %#lx\n", hr );
+    hr = ITextRange_GetPoint( range, tomStart | TA_BOTTOM | TA_LEFT | tomClientCoord, &unzoomed_x, &unzoomed_y );
+    ok( hr == S_OK, "got %#lx\n", hr );
+
+    hr = ITextServices_TxSendMessage( txtserv, EM_SETZOOM, 2, 1, &zoom_result );
+    ok( hr == S_OK && zoom_result == TRUE, "got %#lx, %Id\n", hr, zoom_result );
+    hr = ITextRange_GetPoint( range, tomStart | TA_BOTTOM | TA_LEFT | tomClientCoord, &zoomed_x, &zoomed_y );
+    ok( hr == S_OK, "got %#lx\n", hr );
+    ok( zoomed_x >= unzoomed_x * 3 / 2 && zoomed_x <= unzoomed_x * 5 / 2, "x %ld, zoomed %ld\n", unzoomed_x, zoomed_x );
+    ok( zoomed_y >= unzoomed_y * 3 / 2 && zoomed_y <= unzoomed_y * 5 / 2, "y %ld, zoomed %ld\n", unzoomed_y, zoomed_y );
+
+    ITextRange_Release( range );
+    ITextServices_OnTxInPlaceDeactivate( txtserv );
+    ITextDocument_Release( txtdoc );
+    ITextServices_Release( txtserv );
+    DestroyWindow( host_impl->window );
+    ITextHost_Release( host );
+}
+
 DEFINE_GUID(expected_iid_itextservices, 0x8d33f740, 0xcf58, 0x11ce, 0xa8, 0x9d, 0x00, 0xaa, 0x00, 0x6c, 0xad, 0xc5);
 DEFINE_GUID(expected_iid_itexthost, 0x13e670f4,0x1a5a,0x11cf,0xab,0xeb,0x00,0xaa,0x00,0xb6,0x5e,0xa1);
 DEFINE_GUID(expected_iid_itexthost2, 0x13e670f5,0x1a5a,0x11cf,0xab,0xeb,0x00,0xaa,0x00,0xb6,0x5e,0xa1);
@@ -1483,6 +1530,7 @@ START_TEST( txtsrv )
         test_TxSetText();
         test_TxGetNaturalSize();
         test_TxDraw();
+        test_zoom_after_layout();
         test_QueryInterface();
         test_default_format();
         test_TxGetScroll();

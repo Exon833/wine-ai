@@ -281,12 +281,25 @@ static void layout_row( ME_Run *start, ME_Run *last )
     if (vis_to_log != buf) free( vis_to_log );
 }
 
+/* PARAFORMAT2 line spacing rules 3 ("at least") and 4 ("exactly"): dyLineSpacing is the whole
+   line-to-line distance, not extra space between lines (ME_twips2pointsY applies the zoom). */
+static int row_height_for_line_spacing( ME_Context *c, ME_Paragraph *para, int natural_height )
+{
+    int spacing_height;
+
+    if (!(para->fmt.dwMask & PFM_LINESPACING)) return natural_height;
+    if (para->fmt.bLineSpacingRule != 3 && para->fmt.bLineSpacingRule != 4) return natural_height;
+    spacing_height = ME_twips2pointsY( c, para->fmt.dyLineSpacing );
+    if (para->fmt.bLineSpacingRule == 3) return max( spacing_height, natural_height );
+    return spacing_height;
+}
+
 static void ME_InsertRowStart( ME_WrapContext *wc, ME_Run *last )
 {
     ME_Run *run;
     ME_Row *row;
     BOOL bSkippingSpaces = TRUE;
-    int ascent = 0, descent = 0, width = 0, shift = 0, align = 0;
+    int ascent = 0, descent = 0, width = 0, shift = 0, align = 0, height;
 
     /* Include height of para numbering label */
     if (wc->nRow == 0 && wc->para->fmt.wNumbering)
@@ -328,7 +341,9 @@ static void ME_InsertRowStart( ME_WrapContext *wc, ME_Run *last )
     }
 
     wc->para->nWidth = max( wc->para->nWidth, width );
-    row = row_create( ascent + descent, ascent, width );
+    height = row_height_for_line_spacing( wc->context, wc->para, ascent + descent );
+    /* Extra (or missing) height goes above the text: the baseline keeps the descent below it. */
+    row = row_create( height, height - descent, width );
     if (wc->context->editor->bEmulateVersion10 && /* v1.0 - 3.0 */
         (wc->para->fmt.dwMask & PFM_TABLE) && (wc->para->fmt.wEffects & PFE_TABLE))
     {
@@ -594,6 +609,8 @@ static ME_Run *ME_WrapHandleRun( ME_WrapContext *wc, ME_Run *run )
       wc->pt.x + run->nWidth - wc->context->pt.x > wc->nAvailWidth)
   {
     int loc = wc->context->pt.x + wc->nAvailWidth - wc->pt.x;
+    TRACE( "run %s does not fit: x %ld + width %d > available %d\n",
+           debugstr_run( run ), wc->pt.x - wc->context->pt.x, run->nWidth, wc->nAvailWidth );
     /* total white run or end para */
     if (run->nFlags & (MERF_WHITESPACE | MERF_ENDPARA)) {
       /* let the overflow logic handle it */
@@ -678,8 +695,8 @@ static int ME_GetParaLineSpace(ME_Context* c, ME_Paragraph* para)
   case 0:       sp = ls; break;
   case 1:       sp = (3 * ls) / 2; break;
   case 2:       sp = 2 * ls; break;
-  case 3:       sp = ME_twips2pointsY(c, para->fmt.dyLineSpacing); if (sp < ls) sp = ls; break;
-  case 4:       sp = ME_twips2pointsY(c, para->fmt.dyLineSpacing); break;
+  case 3:       /* "at least" and "exactly" set the row height itself: row_height_for_line_spacing */
+  case 4:       break;
   case 5:       sp = para->fmt.dyLineSpacing / 20; break;
   default: FIXME("Unsupported spacing rule value %d\n", para->fmt.bLineSpacingRule);
   }
@@ -1059,6 +1076,7 @@ BOOL wrap_marked_paras_dc( ME_TextEditor *editor, HDC hdc, BOOL invalidate )
     c.pt = para->pt;
     prev_width = para->nWidth;
     ME_WrapTextParagraph( editor, &c, para );
+    TRACE( "para %p: width %d, height %d, rows %d\n", para, para->nWidth, para->nHeight, para->nRows );
     if (prev_width == totalWidth && para->nWidth < totalWidth)
       totalWidth = get_total_width(editor);
     else

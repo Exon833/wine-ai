@@ -51,7 +51,7 @@
   - EM_GETIMECOMPMODE 2.0
   - EM_GETIMEOPTIONS 1.0asian
   - EM_GETIMESTATUS
-  - EM_GETLANGOPTIONS 2.0
+  + EM_GETLANGOPTIONS 2.0 (options stored, not used for layout)
   + EM_GETLIMITTEXT
   + EM_GETLINE
   + EM_GETLINECOUNT   returns number of rows, not of paragraphs
@@ -71,7 +71,7 @@
   + EM_GETTEXTLENGTHEX (GTL_PRECISE unimplemented)
   + EM_GETTEXTMODE 2.0
 ? + EM_GETTEXTRANGE (ANSI&Unicode)
-  - EM_GETTYPOGRAPHYOPTIONS 3.0
+  + EM_GETTYPOGRAPHYOPTIONS 3.0 (options stored, not used for layout)
   - EM_GETUNDONAME
   + EM_GETWORDBREAKPROC
   - EM_GETWORDBREAKPROCEX
@@ -100,7 +100,7 @@
   - EM_SETIMECOLOR 1.0asian
   - EM_SETIMEOPTIONS 1.0asian
   - EM_SETIMESTATUS
-  - EM_SETLANGOPTIONS 2.0
+  + EM_SETLANGOPTIONS 2.0 (options stored, not used for layout)
   - EM_SETLIMITTEXT
   - EM_SETMARGINS
   + EM_SETMODIFY (not sure if implementation is correct)
@@ -119,7 +119,7 @@
   - EM_SETTARGETDEVICE (partial)
   + EM_SETTEXTEX 3.0 (proper style?)
   - EM_SETTEXTMODE 2.0
-  - EM_SETTYPOGRAPHYOPTIONS 3.0
+  + EM_SETTYPOGRAPHYOPTIONS 3.0 (options stored, not used for layout)
   + EM_SETUNDOLIMIT 2.0
   + EM_SETWORDBREAKPROC (used only for word movement at the moment)
   - EM_SETWORDBREAKPROCEX
@@ -2995,6 +2995,9 @@ ME_TextEditor *ME_MakeEditor(ITextHost *texthost, BOOL bEmulateVersion10)
   ed->mode = TM_MULTILEVELUNDO | TM_MULTICODEPAGE;
   ed->mode |= (ed->props & TXTBIT_RICHTEXT) ? TM_RICHTEXT : TM_PLAINTEXT;
   ed->AutoURLDetect_bEnable = FALSE;
+  ed->default_tab_twips = lDefaultTab;
+  ed->language_options = IMF_AUTOFONT | IMF_AUTOFONTSIZEADJUST | IMF_DUALFONT;
+  ed->typography_options = 0;
   ed->bHaveFocus = FALSE;
   ed->freeze_count = 0;
   ed->bMouseCaptured = FALSE;
@@ -3271,21 +3274,31 @@ LRESULT editor_handle_message( ME_TextEditor *editor, UINT msg, WPARAM wParam,
   UNSUPPORTED_MSG(EM_GETIMECOMPMODE)
   UNSUPPORTED_MSG(EM_GETIMESTATUS)
   UNSUPPORTED_MSG(EM_SETIMESTATUS)
-  UNSUPPORTED_MSG(EM_GETLANGOPTIONS)
   UNSUPPORTED_MSG(EM_GETREDONAME)
-  UNSUPPORTED_MSG(EM_GETTYPOGRAPHYOPTIONS)
   UNSUPPORTED_MSG(EM_GETUNDONAME)
   UNSUPPORTED_MSG(EM_GETWORDBREAKPROCEX)
   UNSUPPORTED_MSG(EM_SETBIDIOPTIONS)
   UNSUPPORTED_MSG(EM_SETEDITSTYLE)
-  UNSUPPORTED_MSG(EM_SETLANGOPTIONS)
   UNSUPPORTED_MSG(EM_SETMARGINS)
   UNSUPPORTED_MSG(EM_SETPALETTE)
   UNSUPPORTED_MSG(EM_SETTABSTOPS)
-  UNSUPPORTED_MSG(EM_SETTYPOGRAPHYOPTIONS)
   UNSUPPORTED_MSG(EM_SETWORDBREAKPROCEX)
 
 /* Messages specific to Richedit controls */
+
+  case EM_GETLANGOPTIONS:
+    return editor->language_options;
+  case EM_SETLANGOPTIONS:
+    editor->language_options = lParam;
+    return 1;
+  case EM_GETTYPOGRAPHYOPTIONS:
+    return editor->typography_options;
+  case EM_SETTYPOGRAPHYOPTIONS:
+    /* wParam: new option bits, lParam: mask of the bits to change */
+    if (wParam & ~(TO_ADVANCEDTYPOGRAPHY | TO_SIMPLELINEBREAK | TO_DISABLECUSTOMTEXTOUT | TO_ADVANCEDLAYOUT))
+      return FALSE;
+    editor->typography_options = (editor->typography_options & ~lParam) | (wParam & lParam);
+    return TRUE;
 
   case EM_STREAMIN:
    return ME_StreamIn(editor, wParam, (EDITSTREAM*)lParam, TRUE);

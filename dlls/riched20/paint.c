@@ -316,7 +316,7 @@ static void draw_space( ME_Context *c, ME_Run *run, int x, int y,
         old_text = SetTextColor( hdc, text_color );
         if (selected) old_back = SetBkColor( hdc, back_color );
 
-        ExtTextOutW( hdc, x, y - y_offset, selected ? ETO_OPAQUE : 0, &rect, space, 1, &run->nWidth );
+        ExtTextOutW( hdc, x, y - y_offset - run->style->tm.tmAscent, selected ? ETO_OPAQUE : 0, &rect, space, 1, &run->nWidth );
 
         if (selected) SetBkColor( hdc, old_back );
         SetTextColor( hdc, old_text );
@@ -366,12 +366,15 @@ static void draw_text( ME_Context *c, ME_Run *run, int x, int y, BOOL selected, 
     old_text = SetTextColor( c->hDC, text_color );
     if (paint_bg) old_back = SetBkColor( c->hDC, back_color );
 
+    /* y is the baseline; the text is drawn from the top of its character cell, see draw_paragraph() */
     if (run->para->nFlags & MEPF_COMPLEX)
-        ScriptTextOut( c->hDC, &run->style->script_cache, x, y, paint_bg ? ETO_OPAQUE : 0, sel_rect,
+        ScriptTextOut( c->hDC, &run->style->script_cache, x, y - run->style->tm.tmAscent,
+                       paint_bg ? ETO_OPAQUE : 0, sel_rect,
                        &run->script_analysis, NULL, 0, run->glyphs, run->num_glyphs, run->advances,
                        NULL, run->offsets );
     else
-        ExtTextOutW( c->hDC, x, y, paint_bg ? ETO_OPAQUE : 0, sel_rect, text, run->len, NULL );
+        ExtTextOutW( c->hDC, x, y - run->style->tm.tmAscent, paint_bg ? ETO_OPAQUE : 0, sel_rect,
+                     text, run->len, NULL );
 
     if (paint_bg) SetBkColor( c->hDC, old_back );
     SetTextColor( c->hDC, old_text );
@@ -432,7 +435,12 @@ static void draw_text_with_style( ME_Context *c, ME_Run *run, int x, int y,
     draw_text( c, run, x, y - yOffset, FALSE, &tmp_rect );
   }
   else
-    draw_text( c, run, x, y - yOffset, FALSE, NULL );
+  {
+    /* Without ETO_CLIPPED or ETO_OPAQUE the row's rectangle changes nothing on screen, but metafiles
+     * record it, as they do with native RichEdit, and programs replaying them read the row's extent. */
+    RECT row_rect = { c->rcView.left, ymin, c->rcView.right, ymin + cy };
+    draw_text( c, run, x, y - yOffset, FALSE, &row_rect );
+  }
 
   if (sel_rgn)
   {
@@ -926,7 +934,8 @@ static void draw_para_number( ME_Context *c, ME_Paragraph *para )
         x = c->pt.x + para->para_num.pt.x;
         y = c->pt.y + para->pt.y + para->para_num.pt.y;
 
-        ExtTextOutW( c->hDC, x, y, 0, NULL, para->para_num.text->szData, para->para_num.text->nLen, NULL );
+        ExtTextOutW( c->hDC, x, y - para->para_num.style->tm.tmAscent, 0, NULL,
+                     para->para_num.text->szData, para->para_num.text->nLen, NULL );
 
         SetTextColor( c->hDC, old_text );
     }
@@ -934,7 +943,10 @@ static void draw_para_number( ME_Context *c, ME_Paragraph *para )
 
 static void draw_paragraph( ME_Context *c, ME_Paragraph *para )
 {
-  int align = SetTextAlign(c->hDC, TA_BASELINE);
+  /* Text is drawn from the top of its character cell, as native RichEdit does. On screen this equals
+   * drawing from the baseline, but metafiles record the reference point, and programs replaying them
+   * may place the baseline at that point plus the font's ascent. */
+  int align = SetTextAlign(c->hDC, TA_TOP | TA_LEFT);
   ME_DisplayItem *p;
   ME_Cell *cell;
   ME_Run *run;
@@ -1311,18 +1323,18 @@ ME_SetZoom(ME_TextEditor *editor, int numerator, int denominator)
 {
   /* TODO: Zoom images and objects */
 
-  if (numerator == 0 && denominator == 0)
+  /* 0/0 turns zooming off */
+  if (numerator || denominator)
   {
-    editor->nZoomNumerator = editor->nZoomDenominator = 0;
-    return TRUE;
+    if (numerator <= 0 || denominator <= 0)
+      return FALSE;
+    if (numerator * 64 <= denominator || numerator / denominator >= 64)
+      return FALSE;
   }
-  if (numerator <= 0 || denominator <= 0)
-    return FALSE;
-  if (numerator * 64 <= denominator || numerator / denominator >= 64)
-    return FALSE;
 
   editor->nZoomNumerator = numerator;
   editor->nZoomDenominator = denominator;
+  editor_free_script_caches(editor);
 
   ME_RewrapRepaint(editor);
   return TRUE;

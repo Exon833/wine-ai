@@ -4615,6 +4615,337 @@ static void test_Expand(void)
   ITextRange_Release(range);
 }
 
+static void test_paragraph_line_charformat_units(void)
+{
+  static const char three_paragraphs[] = "Para1\rPara2\rPara3";
+  IRichEditOle *reole = NULL;
+  ITextDocument *doc = NULL;
+  ITextSelection *selection;
+  ITextRange *range;
+  ITextPara *para;
+  PARAFORMAT2 paraformat;
+  float tab_stop;
+  LONG delta, value;
+  HRESULT hr;
+  HWND hwnd;
+
+  create_interfaces(&hwnd, &reole, &doc, &selection);
+  SendMessageA(hwnd, WM_SETTEXT, 0, (LPARAM)three_paragraphs);
+
+  /* ITextRange::Move by paragraph; paragraphs start at 0, 6 and 12 */
+  hr = ITextDocument_Range(doc, 0, 0, &range);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  hr = ITextRange_Move(range, tomParagraph, 1, &delta);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  ok(delta == 1, "got %ld\n", delta);
+  CHECK_RANGE(range, 6, 6);
+  hr = ITextRange_Move(range, tomParagraph, 5, &delta);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  ok(delta == 1, "got %ld\n", delta);
+  CHECK_RANGE(range, 12, 12);
+  hr = ITextRange_Move(range, tomParagraph, 1, &delta);
+  ok(hr == S_FALSE, "got 0x%08lx\n", hr);
+  ok(delta == 0, "got %ld\n", delta);
+  CHECK_RANGE(range, 12, 12);
+  ITextRange_SetRange(range, 8, 8);
+  hr = ITextRange_Move(range, tomParagraph, -1, &delta);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  ok(delta == -1, "got %ld\n", delta);
+  CHECK_RANGE(range, 6, 6);
+  ITextRange_SetRange(range, 8, 8);
+  hr = ITextRange_Move(range, tomParagraph, -5, &delta);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  ok(delta == -2, "got %ld\n", delta);
+  CHECK_RANGE(range, 0, 0);
+
+  /* ITextRange::Expand by paragraph; the paragraph mark belongs to its paragraph */
+  ITextRange_SetRange(range, 8, 8);
+  hr = ITextRange_Expand(range, tomParagraph, &delta);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  ok(delta == 6, "got %ld\n", delta);
+  CHECK_RANGE(range, 6, 12);
+  ITextRange_SetRange(range, 2, 7);
+  hr = ITextRange_Expand(range, tomParagraph, &delta);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  CHECK_RANGE(range, 0, 12);
+  ITextRange_SetRange(range, 13, 13);
+  hr = ITextRange_Expand(range, tomParagraph, &delta);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  CHECK_RANGE(range, 12, 18);
+
+  /* GetIndex: 1-based number of the unit holding the range start */
+  ITextRange_SetRange(range, 13, 13);
+  hr = ITextRange_GetIndex(range, tomParagraph, &value);
+  ok(hr == S_OK && value == 3, "got 0x%08lx %ld\n", hr, value);
+  hr = ITextRange_GetIndex(range, tomCharacter, &value);
+  ok(hr == S_OK && value == 14, "got 0x%08lx %ld\n", hr, value);
+  hr = ITextRange_GetIndex(range, tomLine, &value);
+  ok(hr == S_OK && value == 3, "got 0x%08lx %ld\n", hr, value);
+
+  /* Move by line: each short paragraph is one line */
+  ITextRange_SetRange(range, 1, 1);
+  hr = ITextRange_Move(range, tomLine, 1, &delta);
+  ok(hr == S_OK && delta == 1, "got 0x%08lx %ld\n", hr, delta);
+  CHECK_RANGE(range, 6, 6);
+  hr = ITextRange_Move(range, tomLine, -1, &delta);
+  ok(hr == S_OK && delta == -1, "got 0x%08lx %ld\n", hr, delta);
+  CHECK_RANGE(range, 0, 0);
+
+  /* Collapsing the last paragraph moves to the story end, where Expand finds nothing more */
+  ITextRange_SetRange(range, 13, 13);
+  hr = ITextRange_Expand(range, tomParagraph, &delta);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  CHECK_RANGE(range, 12, 18);
+  hr = ITextRange_Move(range, tomParagraph, 1, &delta);
+  ok(hr == S_OK && delta == 1, "got 0x%08lx %ld\n", hr, delta);
+  CHECK_RANGE(range, 18, 18);
+  hr = ITextRange_Expand(range, tomParagraph, &delta);
+  ok(hr == S_OK && delta == 0, "got 0x%08lx %ld\n", hr, delta);
+  CHECK_RANGE(range, 18, 18);
+
+  /* Italic characters 2..7: three stretches of identical character formatting, the middle one
+     crossing a paragraph mark */
+  {
+    CHARFORMAT2A italic_format;
+
+    memset(&italic_format, 0, sizeof(italic_format));
+    italic_format.cbSize = sizeof(italic_format);
+    italic_format.dwMask = CFM_ITALIC;
+    italic_format.dwEffects = CFE_ITALIC;
+    SendMessageA(hwnd, EM_SETSEL, 2, 8);
+    value = SendMessageA(hwnd, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&italic_format);
+    ok(value, "EM_SETCHARFORMAT failed\n");
+  }
+  ITextRange_SetRange(range, 3, 3);
+  hr = ITextRange_Expand(range, tomCharFormat, &delta);
+  ok(hr == S_OK && delta == 6, "got 0x%08lx %ld\n", hr, delta);
+  CHECK_RANGE(range, 2, 8);
+  hr = ITextRange_Move(range, tomCharFormat, 1, &delta);
+  ok(hr == S_OK && delta == 1, "got 0x%08lx %ld\n", hr, delta);
+  CHECK_RANGE(range, 8, 8);
+  hr = ITextRange_Move(range, tomCharFormat, -5, &delta);
+  ok(hr == S_OK && delta == -2, "got 0x%08lx %ld\n", hr, delta);
+  CHECK_RANGE(range, 0, 0);
+  ITextRange_SetRange(range, 1, 4);
+  hr = ITextRange_Move(range, tomCharFormat, 1, &delta);
+  ok(hr == S_OK && delta == 1, "got 0x%08lx %ld\n", hr, delta);
+  CHECK_RANGE(range, 8, 8);
+
+  /* A loop of Expand(unit) and Move(unit, 1) over paragraphs, lines and format stretches:
+     three of each here, and the loop must end */
+  {
+    static const LONG units[] = { tomParagraph, tomLine, tomCharFormat };
+    LONG unit_count, range_start;
+    unsigned int i;
+
+    for (i = 0; i < ARRAY_SIZE(units); i++)
+    {
+      ITextRange_SetRange(range, 0, 0);
+      for (unit_count = 0; unit_count < 10; unit_count++)
+      {
+        ITextRange_Expand(range, units[i], NULL);
+        ITextRange_GetStart(range, &range_start);
+        if (range_start >= 18) break;
+        hr = ITextRange_Move(range, units[i], 1, &delta);
+        if (FAILED(hr) || delta <= 0) { unit_count++; break; }
+      }
+      ok(unit_count == 3, "unit %ld: got %ld\n", units[i], unit_count);
+    }
+  }
+
+  /* GetPoint: the second line is below the first, bottom below top */
+  {
+    LONG first_top_x, first_top_y, second_top_x, second_top_y, second_bottom_x, second_bottom_y;
+
+    ITextRange_SetRange(range, 0, 0);
+    hr = ITextRange_GetPoint(range, tomStart | TA_TOP | TA_LEFT | tomClientCoord, &first_top_x, &first_top_y);
+    ok(hr == S_OK, "got 0x%08lx\n", hr);
+    ITextRange_SetRange(range, 6, 6);
+    hr = ITextRange_GetPoint(range, tomStart | TA_TOP | TA_LEFT | tomClientCoord, &second_top_x, &second_top_y);
+    ok(hr == S_OK, "got 0x%08lx\n", hr);
+    hr = ITextRange_GetPoint(range, tomStart | TA_BOTTOM | TA_LEFT | tomClientCoord, &second_bottom_x, &second_bottom_y);
+    ok(hr == S_OK, "got 0x%08lx\n", hr);
+    ok(second_top_y > first_top_y, "got %ld, %ld\n", first_top_y, second_top_y);
+    ok(second_bottom_y > second_top_y, "got %ld, %ld\n", second_top_y, second_bottom_y);
+    ok(second_top_x == first_top_x, "got %ld, %ld\n", first_top_x, second_top_x);
+  }
+
+  /* GetPoint TA_RIGHT/TA_CENTER: right edge and middle of the character's bounding rectangle */
+  {
+    LONG left_x, right_x, center_x, next_left_x, y;
+
+    ITextRange_SetRange(range, 0, 0);
+    ITextRange_GetPoint(range, tomStart | TA_TOP | TA_LEFT | tomClientCoord, &left_x, &y);
+    hr = ITextRange_GetPoint(range, tomStart | TA_TOP | TA_RIGHT | tomClientCoord, &right_x, &y);
+    ok(hr == S_OK, "got 0x%08lx\n", hr);
+    ITextRange_GetPoint(range, tomStart | TA_TOP | TA_CENTER | tomClientCoord, &center_x, &y);
+    ITextRange_SetRange(range, 1, 1);
+    ITextRange_GetPoint(range, tomStart | TA_TOP | TA_LEFT | tomClientCoord, &next_left_x, &y);
+    ok(right_x == next_left_x, "right edge %ld, next character %ld\n", right_x, next_left_x);
+    ok(right_x > left_x, "right edge %ld, left edge %ld\n", right_x, left_x);
+    ok(center_x > left_x && center_x < right_x, "center %ld, edges %ld %ld\n", center_x, left_x, right_x);
+  }
+
+  /* Expand by line: each short paragraph is one line */
+  ITextRange_SetRange(range, 8, 8);
+  hr = ITextRange_Expand(range, tomLine, &delta);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  CHECK_RANGE(range, 6, 12);
+
+  /* MoveStart, MoveEnd, StartOf and EndOf by paragraph */
+  ITextRange_SetRange(range, 8, 8);
+  hr = ITextRange_MoveEnd(range, tomParagraph, 1, &delta);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  ok(delta == 1, "got %ld\n", delta);
+  CHECK_RANGE(range, 8, 12);
+  hr = ITextRange_MoveEnd(range, tomParagraph, 5, &delta);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  ok(delta == 1, "got %ld\n", delta);
+  CHECK_RANGE(range, 8, 18);
+  hr = ITextRange_MoveStart(range, tomParagraph, -1, &delta);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  ok(delta == -1, "got %ld\n", delta);
+  CHECK_RANGE(range, 6, 18);
+  hr = ITextRange_MoveEnd(range, tomParagraph, -3, &delta);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  ok(delta == -3, "got %ld\n", delta);
+  CHECK_RANGE(range, 0, 0);
+  ITextRange_SetRange(range, 8, 9);
+  hr = ITextRange_StartOf(range, tomParagraph, tomExtend, &delta);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  ok(delta == -1, "got %ld\n", delta);
+  CHECK_RANGE(range, 6, 9);
+  hr = ITextRange_EndOf(range, tomParagraph, tomExtend, &delta);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  ok(delta == 1, "got %ld\n", delta);
+  CHECK_RANGE(range, 6, 12);
+  hr = ITextRange_EndOf(range, tomParagraph, tomExtend, &delta);
+  ok(hr == S_FALSE, "got 0x%08lx\n", hr);
+  ok(delta == 0, "got %ld\n", delta);
+  hr = ITextRange_StartOf(range, tomParagraph, tomMove, &delta);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  CHECK_RANGE(range, 6, 6);
+
+  /* ITextPara::GetListType */
+  ITextRange_SetRange(range, 7, 7);
+  hr = ITextRange_GetPara(range, &para);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  value = -1;
+  hr = ITextPara_GetListType(para, &value);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  ok(value == 0 /* tomListNone */, "got %ld\n", value);
+  SendMessageA(hwnd, EM_SETSEL, 7, 7);
+  memset(&paraformat, 0, sizeof(paraformat));
+  paraformat.cbSize = sizeof(paraformat);
+  paraformat.dwMask = PFM_NUMBERING;
+  paraformat.wNumbering = PFN_BULLET;
+  SendMessageA(hwnd, EM_SETPARAFORMAT, 0, (LPARAM)&paraformat);
+  hr = ITextPara_GetListType(para, &value);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  ok(value == tomListBullet, "got %ld\n", value);
+  hr = ITextPara_GetListLevelIndex(para, &value);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  ok(value == 1, "got %ld\n", value);
+  hr = ITextPara_SetListLevelIndex(para, 1);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  hr = ITextPara_SetListLevelIndex(para, -1);
+  ok(hr == E_INVALIDARG, "got 0x%08lx\n", hr);
+
+  /* ITextPara paragraph format: indents, spacing, alignment, effects */
+  {
+    float first_line_indent, left_indent, right_indent, space_after;
+
+    hr = ITextPara_SetIndents(para, -9.0f, 18.0f, 6.0f);
+    ok(hr == S_OK, "got 0x%08lx\n", hr);
+    hr = ITextPara_GetFirstLineIndent(para, &first_line_indent);
+    ok(hr == S_OK && first_line_indent == -9.0f, "got 0x%08lx %f\n", hr, first_line_indent);
+    hr = ITextPara_GetLeftIndent(para, &left_indent);
+    ok(hr == S_OK && left_indent == 18.0f, "got 0x%08lx %f\n", hr, left_indent);
+    hr = ITextPara_GetRightIndent(para, &right_indent);
+    ok(hr == S_OK && right_indent == 6.0f, "got 0x%08lx %f\n", hr, right_indent);
+    SendMessageA(hwnd, EM_SETSEL, 7, 7);
+    memset(&paraformat, 0, sizeof(paraformat));
+    paraformat.cbSize = sizeof(paraformat);
+    SendMessageA(hwnd, EM_GETPARAFORMAT, 0, (LPARAM)&paraformat);
+    ok(paraformat.dxStartIndent == 180 && paraformat.dxOffset == 180 && paraformat.dxRightIndent == 120,
+       "got %ld %ld %ld\n", paraformat.dxStartIndent, paraformat.dxOffset, paraformat.dxRightIndent);
+
+    hr = ITextPara_SetSpaceAfter(para, 12.0f);
+    ok(hr == S_OK, "got 0x%08lx\n", hr);
+    hr = ITextPara_GetSpaceAfter(para, &space_after);
+    ok(hr == S_OK && space_after == 12.0f, "got 0x%08lx %f\n", hr, space_after);
+
+    hr = ITextPara_SetAlignment(para, tomAlignCenter);
+    ok(hr == S_OK, "got 0x%08lx\n", hr);
+    hr = ITextPara_GetAlignment(para, &value);
+    ok(hr == S_OK && value == tomAlignCenter, "got 0x%08lx %ld\n", hr, value);
+
+    hr = ITextPara_GetKeepTogether(para, &value);
+    ok(hr == S_OK && value == tomFalse, "got 0x%08lx %ld\n", hr, value);
+    hr = ITextPara_SetKeepTogether(para, tomTrue);
+    ok(hr == S_OK, "got 0x%08lx\n", hr);
+    hr = ITextPara_GetKeepTogether(para, &value);
+    ok(hr == S_OK && value == tomTrue, "got 0x%08lx %ld\n", hr, value);
+    hr = ITextPara_GetWidowControl(para, &value);
+    ok(hr == S_OK && value == tomTrue, "got 0x%08lx %ld\n", hr, value);
+
+    /* tabs */
+    {
+      float tab_position;
+      LONG tab_alignment, tab_leader;
+
+      hr = ITextPara_AddTab(para, 72.0f, tomAlignCenter, tomDots);
+      ok(hr == S_OK, "got 0x%08lx\n", hr);
+      hr = ITextPara_AddTab(para, 36.0f, tomAlignLeft, tomSpaces);
+      ok(hr == S_OK, "got 0x%08lx\n", hr);
+      hr = ITextPara_GetTabCount(para, &value);
+      ok(hr == S_OK && value == 2, "got 0x%08lx %ld\n", hr, value);
+      hr = ITextPara_GetTab(para, 1, &tab_position, &tab_alignment, &tab_leader);
+      ok(hr == S_OK, "got 0x%08lx\n", hr);
+      ok(tab_position == 72.0f && tab_alignment == tomAlignCenter && tab_leader == tomDots,
+         "got %f %ld %ld\n", tab_position, tab_alignment, tab_leader);
+      hr = ITextPara_DeleteTab(para, 36.0f);
+      ok(hr == S_OK, "got 0x%08lx\n", hr);
+      hr = ITextPara_GetTabCount(para, &value);
+      ok(hr == S_OK && value == 1, "got 0x%08lx %ld\n", hr, value);
+      hr = ITextPara_ClearAllTabs(para);
+      ok(hr == S_OK, "got 0x%08lx\n", hr);
+      hr = ITextPara_GetTabCount(para, &value);
+      ok(hr == S_OK && value == 0, "got 0x%08lx %ld\n", hr, value);
+    }
+  }
+  ITextPara_Release(para);
+  ITextRange_Release(range);
+
+  /* default tab stop, in points */
+  hr = ITextDocument_GetDefaultTabStop(doc, &tab_stop);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  ok(tab_stop == 36.0f, "got %f\n", tab_stop);
+  hr = ITextDocument_SetDefaultTabStop(doc, 72.0f);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  hr = ITextDocument_GetDefaultTabStop(doc, &tab_stop);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  ok(tab_stop == 72.0f, "got %f\n", tab_stop);
+  hr = ITextDocument_SetDefaultTabStop(doc, 0.0f);
+  ok(hr == E_INVALIDARG, "got 0x%08lx\n", hr);
+
+  /* language and typography options */
+  ok(SendMessageA(hwnd, EM_SETLANGOPTIONS, 0, IMF_AUTOFONT) == 1, "EM_SETLANGOPTIONS failed\n");
+  value = SendMessageA(hwnd, EM_GETLANGOPTIONS, 0, 0);
+  ok(value == IMF_AUTOFONT, "got %#lx\n", value);
+  ok(SendMessageA(hwnd, EM_SETTYPOGRAPHYOPTIONS, TO_ADVANCEDTYPOGRAPHY, TO_ADVANCEDTYPOGRAPHY), "EM_SETTYPOGRAPHYOPTIONS failed\n");
+  value = SendMessageA(hwnd, EM_GETTYPOGRAPHYOPTIONS, 0, 0);
+  ok(value & TO_ADVANCEDTYPOGRAPHY, "got %#lx\n", value);
+
+  /* New empties the document */
+  hr = ITextDocument_New(doc);
+  ok(hr == S_OK, "got 0x%08lx\n", hr);
+  value = SendMessageA(hwnd, WM_GETTEXTLENGTH, 0, 0);
+  ok(value == 0, "got %ld\n", value);
+
+  release_interfaces(&hwnd, &reole, &doc, &selection);
+}
+
 static void test_MoveEnd_story(void)
 {
   static const char test_text1[] = "Word1 Word2";
@@ -5604,6 +5935,7 @@ START_TEST(richole)
   test_ITextSelection_GetDuplicate();
   test_Expand();
   test_MoveEnd_story();
+  test_paragraph_line_charformat_units();
   test_character_movement();
   test_clipboard();
   test_undo();

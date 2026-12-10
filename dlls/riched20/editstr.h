@@ -448,6 +448,9 @@ typedef struct tagME_TextEditor
   int wheel_remain;
   TXTBACKSTYLE back_style;
   struct list style_list;
+  LONG default_tab_twips;      /* ITextDocument::Get/SetDefaultTabStop */
+  DWORD language_options;      /* EM_GET/SETLANGOPTIONS */
+  DWORD typography_options;    /* EM_GET/SETTYPOGRAPHYOPTIONS */
   struct list reobj_list;
   struct wine_rb_tree marked_paras;
 } ME_TextEditor;

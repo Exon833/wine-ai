@@ -883,28 +883,75 @@ static void textfont_cache_range_props(ITextFontImpl *font)
     }
 }
 
-static HRESULT textrange_expand(ITextRange *range, LONG unit, LONG *delta)
+/* Start (forward == FALSE) or end of the stretch of identical character formatting (tomCharFormat)
+   that holds the character at a position; such a stretch may cross paragraph marks. */
+static LONG char_format_limit(ME_TextEditor *editor, LONG position, BOOL forward)
 {
-    LONG expand_start, expand_end;
+    ME_Cursor cursor;
+    ME_Run *run, *neighbour;
 
+    cursor_from_char_ofs( editor, position, &cursor );
+    run = cursor.run;
+    while ((neighbour = forward ? run_next_all_paras( run ) : run_prev_all_paras( run )) &&
+           (neighbour->style == run->style ||
+            !memcmp( &neighbour->style->fmt, &run->style->fmt, sizeof(run->style->fmt) )))
+        run = neighbour;
+    return run_char_ofs( run, forward ? run->len : 0 );
+}
+
+static HRESULT textrange_expand(ITextRange *range, ME_TextEditor *editor, LONG unit, LONG *delta)
+{
+    LONG range_start, range_end, story_length, expand_start, expand_end;
+
+    ITextRange_GetStart(range, &range_start);
+    ITextRange_GetEnd(range, &range_end);
+    ITextRange_GetStoryLength(range, &story_length);
     switch (unit)
     {
     case tomStory:
         expand_start = 0;
-        ITextRange_GetStoryLength(range, &expand_end);
+        expand_end = story_length;
+        break;
+    case tomParagraph:
+    {
+        ME_Cursor start_cursor, end_cursor;
+
+        cursor_from_char_ofs( editor, range_start, &start_cursor );
+        /* a range ending exactly at a paragraph start does not reach into that paragraph */
+        cursor_from_char_ofs( editor, range_end > range_start ? range_end - 1 : range_end, &end_cursor );
+        expand_start = start_cursor.para->nCharOfs;
+        expand_end = para_next( end_cursor.para )->nCharOfs; /* includes the paragraph mark */
+        break;
+    }
+    case tomLine:
+    {
+        ME_Cursor start_cursor, end_cursor;
+
+        ME_WrapMarkedParagraphs( editor ); /* display rows exist only for wrapped paragraphs */
+        cursor_from_char_ofs( editor, range_start, &start_cursor );
+        cursor_from_char_ofs( editor, range_end > range_start ? range_end - 1 : range_end, &end_cursor );
+        row_first_cursor( row_from_cursor( &start_cursor ), &start_cursor );
+        row_end_cursor( row_from_cursor( &end_cursor ), &end_cursor, TRUE );
+        expand_start = ME_GetCursorOfs( &start_cursor );
+        expand_end = ME_GetCursorOfs( &end_cursor );
+        break;
+    }
+    case tomCharFormat:
+        expand_start = char_format_limit( editor, range_start, FALSE );
+        expand_end = char_format_limit( editor, range_end > range_start ? range_end - 1 : range_end, TRUE );
         break;
     default:
         FIXME("unit %ld is not supported\n", unit);
         return E_NOTIMPL;
     }
+    /* An insertion point at the story end (after the final paragraph mark) is in no paragraph,
+       line or format run and stays where it is. Loops of the form Expand, use, Move( unit, 1 )
+       end this way: collapsing the last unit counts as a move, the next Expand finds nothing. */
+    if (unit != tomStory && range_start == story_length)
+        expand_start = expand_end = story_length;
 
-    if (delta) {
-        LONG start, end;
-
-        ITextRange_GetStart(range, &start);
-        ITextRange_GetEnd(range, &end);
-        *delta = expand_end - expand_start - (end - start);
-    }
+    if (delta)
+        *delta = expand_end - expand_start - (range_end - range_start);
 
     ITextRange_SetStart(range, expand_start);
     ITextRange_SetEnd(range, expand_end);
@@ -1918,19 +1965,57 @@ static HRESULT WINAPI ITextRange_fnExpand(ITextRange *me, LONG unit, LONG *delta
     if (!This->child.reole)
         return CO_E_RELEASED;
 
-    return textrange_expand(me, unit, delta);
+    return textrange_expand(me, This->child.reole->editor, unit, delta);
+}
+
+/* 1-based number of the unit that contains the start of the range. */
+static HRESULT textrange_getindex(ITextRange *range, ME_TextEditor *editor, LONG unit, LONG *index)
+{
+    LONG range_start;
+
+    if (!index)
+        return E_INVALIDARG;
+    ITextRange_GetStart(range, &range_start);
+    switch (unit)
+    {
+    case tomCharacter:
+        *index = range_start + 1;
+        break;
+    case tomParagraph:
+    {
+        ME_Cursor cursor;
+        ME_Paragraph *para;
+
+        cursor_from_char_ofs( editor, range_start, &cursor );
+        *index = 1;
+        for (para = editor_first_para( editor ); para != cursor.para; para = para_next( para ))
+            (*index)++;
+        break;
+    }
+    case tomLine:
+        ME_WrapMarkedParagraphs( editor ); /* display rows exist only for wrapped paragraphs */
+        *index = row_number_from_char_ofs( editor, range_start ) + 1;
+        break;
+    case tomStory:
+        *index = 1;
+        break;
+    default:
+        FIXME("unit %ld is not supported\n", unit);
+        return E_NOTIMPL;
+    }
+    return S_OK;
 }
 
 static HRESULT WINAPI ITextRange_fnGetIndex(ITextRange *me, LONG unit, LONG *index)
 {
     ITextRangeImpl *This = impl_from_ITextRange(me);
 
-    FIXME("(%p)->(%ld %p): stub\n", This, unit, index);
+    TRACE("(%p)->(%ld %p)\n", This, unit, index);
 
     if (!This->child.reole)
         return CO_E_RELEASED;
 
-    return E_NOTIMPL;
+    return textrange_getindex(me, This->child.reole->editor, unit, index);
 }
 
 static HRESULT WINAPI ITextRange_fnSetIndex(ITextRange *me, LONG unit, LONG index,
@@ -2073,7 +2158,88 @@ static HRESULT WINAPI ITextRange_fnSelect(ITextRange *me)
     return S_OK;
 }
 
-static HRESULT textrange_startof(ITextRange *range, LONG unit, LONG extend, LONG *delta)
+/* Moves a character position over count paragraph starts (backwards for count < 0).
+   Forward moves stop at the last paragraph's start, or at the story end (after the
+   final paragraph mark) when allow_story_end is set. Returns the new position. */
+static LONG move_by_paragraphs(ME_TextEditor *editor, LONG position, LONG count, BOOL allow_story_end, LONG *moved)
+{
+    ME_Cursor cursor;
+    ME_Paragraph *para, *neighbour_para;
+
+    *moved = 0;
+    cursor_from_char_ofs( editor, position, &cursor );
+    para = cursor.para;
+    while (*moved < count)
+    {
+        neighbour_para = para_next( para );
+        if (!para_next( neighbour_para )) /* neighbour_para is the end-of-text marker */
+        {
+            if (allow_story_end && position < neighbour_para->nCharOfs)
+            {
+                position = neighbour_para->nCharOfs;
+                (*moved)++;
+            }
+            break;
+        }
+        para = neighbour_para;
+        position = para->nCharOfs;
+        (*moved)++;
+    }
+    while (*moved > count)
+    {
+        if (position > para->nCharOfs)
+            position = para->nCharOfs; /* back to the start of the current paragraph */
+        else if ((neighbour_para = para_prev( para )))
+        {
+            para = neighbour_para;
+            position = para->nCharOfs;
+        }
+        else
+            break;
+        (*moved)--;
+    }
+    return position;
+}
+
+/* Moves a character position over count display line starts (backwards for count < 0);
+   forward moves stop at the start of the last line. Returns the new position. */
+static LONG move_by_lines(ME_TextEditor *editor, LONG position, LONG count, LONG *moved)
+{
+    ME_Cursor cursor;
+    ME_Row *row, *neighbour_row;
+    LONG row_start;
+
+    *moved = 0;
+    ME_WrapMarkedParagraphs( editor ); /* display rows exist only for wrapped paragraphs */
+    cursor_from_char_ofs( editor, position, &cursor );
+    row = row_from_cursor( &cursor );
+    while (*moved < count && (neighbour_row = row_next_all_paras( row )))
+    {
+        row = neighbour_row;
+        row_first_cursor( row, &cursor );
+        position = ME_GetCursorOfs( &cursor );
+        (*moved)++;
+    }
+    while (*moved > count)
+    {
+        row_first_cursor( row, &cursor );
+        row_start = ME_GetCursorOfs( &cursor );
+        if (position > row_start)
+            position = row_start; /* back to the start of the current line */
+        else if ((neighbour_row = row_prev_all_paras( row )))
+        {
+            row = neighbour_row;
+            row_first_cursor( row, &cursor );
+            position = ME_GetCursorOfs( &cursor );
+        }
+        else
+            break;
+        (*moved)--;
+    }
+    return position;
+}
+
+static HRESULT textrange_startof(ITextRange *range, ME_TextEditor *editor, LONG unit, LONG extend, LONG *delta)
 {
     HRESULT hr;
     LONG start, end;
@@ -2098,6 +2264,22 @@ static HRESULT textrange_startof(ITextRange *range, LONG unit, LONG extend, LONG
         hr = moved ? S_OK : S_FALSE;
         break;
     }
+    case tomParagraph:
+    {
+        ME_Cursor cursor;
+        LONG new_start;
+
+        cursor_from_char_ofs( editor, start, &cursor );
+        new_start = cursor.para->nCharOfs;
+        moved = (new_start != start || (extend == tomMove && end != new_start)) ? -1 : 0;
+        ITextRange_SetStart(range, new_start);
+        if (extend == tomMove)
+            ITextRange_SetEnd(range, new_start);
+        if (delta)
+            *delta = moved;
+        hr = moved ? S_OK : S_FALSE;
+        break;
+    }
     default:
         FIXME("unit %ld is not supported\n", unit);
         return E_NOTIMPL;
@@ -2115,7 +2297,7 @@ static HRESULT WINAPI ITextRange_fnStartOf(ITextRange *me, LONG unit, LONG exten
     if (!This->child.reole)
         return CO_E_RELEASED;
 
-    return textrange_startof(me, unit, extend, delta);
+    return textrange_startof(me, This->child.reole->editor, unit, extend, delta);
 }
 
 static HRESULT textrange_endof(ITextRange *range, ME_TextEditor *editor, LONG unit, LONG extend, LONG *delta)
@@ -2143,6 +2325,22 @@ static HRESULT textrange_endof(ITextRange *range, ME_TextEditor *editor, LONG un
         else if (extend == tomMove && old_start != old_end)
             moved = 1;
 
+        ITextRange_SetEnd(range, new_end);
+        if (extend == tomMove)
+            ITextRange_SetStart(range, new_end);
+        if (delta)
+            *delta = moved;
+        hr = moved ? S_OK : S_FALSE;
+        break;
+    }
+    case tomParagraph:
+    {
+        ME_Cursor cursor;
+
+        /* a range ending exactly at a paragraph start already ends at a paragraph end */
+        cursor_from_char_ofs( editor, old_end > old_start ? old_end - 1 : old_end, &cursor );
+        new_end = para_next( cursor.para )->nCharOfs;
+        moved = (new_end != old_end || (extend == tomMove && old_start != new_end)) ? 1 : 0;
         ITextRange_SetEnd(range, new_end);
         if (extend == tomMove)
             ITextRange_SetStart(range, new_end);
@@ -2225,6 +2423,58 @@ static HRESULT textrange_move(ITextRange *range, ME_TextEditor *editor, LONG uni
         if (delta) *delta = moved;
         break;
     }
+    case tomParagraph:
+    {
+        LONG collapse_moved = 0, position;
+
+        /* collapsing a non-empty range to its end (count > 0) or start counts as one unit */
+        if (old_start != old_end)
+            collapse_moved = count > 0 ? 1 : -1;
+        position = move_by_paragraphs( editor, count > 0 ? old_end : old_start, count - collapse_moved, FALSE, &moved );
+        moved += collapse_moved;
+        new_start = new_end = position;
+        if (delta) *delta = moved;
+        break;
+    }
+    case tomLine:
+    {
+        LONG collapse_moved = 0, position;
+
+        /* collapsing a non-empty range to its end (count > 0) or start counts as one unit */
+        if (old_start != old_end)
+            collapse_moved = count > 0 ? 1 : -1;
+        position = move_by_lines( editor, count > 0 ? old_end : old_start, count - collapse_moved, &moved );
+        moved += collapse_moved;
+        new_start = new_end = position;
+        if (delta) *delta = moved;
+        break;
+    }
+    case tomCharFormat:
+    {
+        LONG position = count > 0 ? old_end : old_start, limit;
+
+        moved = 0;
+        if (old_start != old_end)
+        {
+            /* collapsing a non-empty range and moving on to the next format change counts as one unit */
+            position = count > 0 ? char_format_limit( editor, old_end - 1, TRUE )
+                                 : char_format_limit( editor, old_start, FALSE );
+            moved = count > 0 ? 1 : -1;
+        }
+        while (moved < count && (limit = char_format_limit( editor, position, TRUE )) != position)
+        {
+            position = limit; /* the story end is the last stop */
+            moved++;
+        }
+        while (moved > count && position > 0)
+        {
+            position = char_format_limit( editor, position - 1, FALSE );
+            moved--;
+        }
+        new_start = new_end = position;
+        if (delta) *delta = moved;
+        break;
+    }
     default:
         FIXME("unit %ld is not supported\n", unit);
         return E_NOTIMPL;
@@ -2276,6 +2526,16 @@ static HRESULT textrange_movestart(ITextRange *range, ME_TextEditor *editor, LON
         new_end = old_end;
         if (new_end < new_start)
             new_end = new_start;
+        if (delta)
+            *delta = moved;
+        break;
+    }
+    case tomParagraph:
+    {
+        LONG moved;
+
+        new_start = move_by_paragraphs( editor, old_start, count, TRUE, &moved );
+        new_end = old_end < new_start ? new_start : old_end;
         if (delta)
             *delta = moved;
         break;
@@ -2332,6 +2592,16 @@ static HRESULT textrange_moveend(ITextRange *range, ME_TextEditor *editor, LONG 
         new_end = old_end + moved;
         if (new_end < new_start)
             new_start = new_end;
+        if (delta)
+            *delta = moved;
+        break;
+    }
+    case tomParagraph:
+    {
+        LONG moved;
+
+        new_end = move_by_paragraphs( editor, old_end, count, TRUE, &moved );
+        new_start = new_end < old_start ? new_end : old_start;
         if (delta)
             *delta = moved;
         break;
@@ -2605,16 +2875,66 @@ static HRESULT WINAPI ITextRange_fnChangeCase(ITextRange *me, LONG type)
     return E_NOTIMPL;
 }
 
+/* Position of the range start (tomStart) or end: the left edge, middle or right edge
+   (TA_LEFT/TA_CENTER/TA_RIGHT) and the top, baseline or bottom (TA_TOP/TA_BASELINE/TA_BOTTOM)
+   of the character there, in screen coordinates unless tomClientCoord is given.
+   shortcut: points outside the client area are not refused (tomAllowOffClient is always
+   assumed); refine when a caller needs it. */
+static HRESULT textrange_getpoint(ITextRange *range, ME_TextEditor *editor, LONG type, LONG *cx, LONG *cy)
+{
+    ME_Cursor cursor;
+    ME_Run *size_run;
+    LONG position;
+    int x, y, height;
+    POINT point;
+
+    if (!cx || !cy)
+        return E_INVALIDARG;
+    if (type & tomStart)
+        ITextRange_GetStart(range, &position);
+    else
+        ITextRange_GetEnd(range, &position);
+    ME_WrapMarkedParagraphs( editor ); /* cursor_coords needs wrapped paragraphs */
+    cursor_from_char_ofs( editor, position, &cursor );
+    cursor_coords( editor, &cursor, &x, &y, &height );
+    /* the run cursor_coords measured the height of */
+    size_run = (!cursor.nOffset && run_prev( cursor.run )) ? run_prev( cursor.run ) : cursor.run;
+    switch (type & TA_BASELINE)
+    {
+    case TA_BASELINE: y += size_run->nAscent; break;
+    case TA_BOTTOM: y += height; break;
+    default: break; /* TA_TOP */
+    }
+    /* TA_RIGHT/TA_CENTER: right edge or middle of the character's bounding rectangle */
+    if ((type & TA_CENTER) && !(cursor.run->nFlags & MERF_ENDPARA) && cursor.nOffset < cursor.run->len)
+    {
+        ME_Cursor after_character = cursor;
+        int right_x, unused_y, unused_height;
+
+        after_character.nOffset++;
+        cursor_coords( editor, &after_character, &right_x, &unused_y, &unused_height );
+        x = (type & TA_CENTER) == TA_CENTER ? (x + right_x) / 2 : right_x;
+    }
+    point.x = x;
+    point.y = y;
+    if (!(type & tomClientCoord))
+        ITextHost_TxClientToScreen( editor->texthost, &point );
+    TRACE( "position %ld, height %d -> %s\n", position, height, wine_dbgstr_point( &point ) );
+    *cx = point.x;
+    *cy = point.y;
+    return S_OK;
+}
+
 static HRESULT WINAPI ITextRange_fnGetPoint(ITextRange *me, LONG type, LONG *cx, LONG *cy)
 {
     ITextRangeImpl *This = impl_from_ITextRange(me);
 
-    FIXME("(%p)->(%ld %p %p): stub\n", This, type, cx, cy);
+    TRACE("(%p)->(%ld %p %p)\n", This, type, cx, cy);
 
     if (!This->child.reole)
         return CO_E_RELEASED;
 
-    return E_NOTIMPL;
+    return textrange_getpoint(me, This->child.reole->editor, type, cx, cy);
 }
 
 static HRESULT WINAPI ITextRange_fnSetPoint(ITextRange *me, LONG x, LONG y, LONG type,
@@ -3625,6 +3945,88 @@ static HRESULT WINAPI TextPara_Invoke(
     return hr;
 }
 
+/* ITextPara is a view of the PARAFORMAT2 of the paragraphs its range touches.
+   Getters report the paragraph at the range start; setters change every paragraph. */
+static HRESULT textpara_get_format(ITextParaImpl *This, PARAFORMAT2 *format)
+{
+    const struct text_services *services;
+    ME_Cursor range_start_cursor;
+    LONG range_start;
+
+    if (!(services = get_range_reole(This->range)))
+        return CO_E_RELEASED;
+    ITextRange_GetStart(This->range, &range_start);
+    cursor_from_char_ofs(services->editor, range_start, &range_start_cursor);
+    *format = range_start_cursor.para->fmt;
+    return S_OK;
+}
+
+static HRESULT textpara_set_format(ITextParaImpl *This, PARAFORMAT2 *format)
+{
+    const struct text_services *services;
+    LONG range_start, range_end;
+
+    if (!(services = get_range_reole(This->range)))
+        return CO_E_RELEASED;
+    ITextRange_GetStart(This->range, &range_start);
+    ITextRange_GetEnd(This->range, &range_end);
+    format->cbSize = sizeof(*format);
+    editor_set_range_para_fmt(services->editor, range_start, range_end, format);
+    return S_OK;
+}
+
+/* Getter: format holds the paragraph's PARAFORMAT2, *value receives "expression". */
+#define TEXTPARA_GETTER(method, value_type, expression) \
+static HRESULT WINAPI TextPara_##method(ITextPara *iface, value_type *value) \
+{ \
+    ITextParaImpl *This = impl_from_ITextPara(iface); \
+    PARAFORMAT2 format; \
+    HRESULT hr; \
+    TRACE("(%p)->(%p)\n", This, value); \
+    if (!value) return E_INVALIDARG; \
+    if (FAILED(hr = textpara_get_format(This, &format))) return hr; \
+    *value = (expression); \
+    return S_OK; \
+}
+
+/* Setter: "statement" fills the fields of format selected by mask from value. */
+#define TEXTPARA_SETTER(method, value_type, mask, statement) \
+static HRESULT WINAPI TextPara_##method(ITextPara *iface, value_type value) \
+{ \
+    ITextParaImpl *This = impl_from_ITextPara(iface); \
+    PARAFORMAT2 format = { 0 }; \
+    TRACE("(%p)->(%.2f)\n", This, (double)value); \
+    format.dwMask = (mask); \
+    statement; \
+    return textpara_set_format(This, &format); \
+}
+
+/* tomTrue/tomFalse for a PFE_* paragraph effect, tomUndefined keeps it; tomToggle is not supported. */
+#define TEXTPARA_EFFECT(method_suffix, effect, inverted) \
+TEXTPARA_GETTER(Get##method_suffix, LONG, (!(format.wEffects & (effect)) == !(inverted)) ? tomFalse : tomTrue) \
+static HRESULT WINAPI TextPara_Set##method_suffix(ITextPara *iface, LONG value) \
+{ \
+    ITextParaImpl *This = impl_from_ITextPara(iface); \
+    PARAFORMAT2 format = { 0 }; \
+    TRACE("(%p)->(%ld)\n", This, value); \
+    if (value == tomUndefined) return S_OK; \
+    if (value != tomTrue && value != tomFalse) return E_INVALIDARG; \
+    format.dwMask = (effect) << 16; /* PFM_x == PFE_x << 16 */ \
+    format.wEffects = ((value == tomTrue) != !!(inverted)) ? (effect) : 0; \
+    return textpara_set_format(This, &format); \
+}
+
+static LONG tom_alignment_from_pfa(WORD pfa)
+{
+    switch (pfa)
+    {
+    case PFA_RIGHT: return tomAlignRight;
+    case PFA_CENTER: return tomAlignCenter;
+    case PFA_JUSTIFY: return tomAlignJustify;
+    default: return tomAlignLeft;
+    }
+}
+
 static HRESULT WINAPI TextPara_GetDuplicate(ITextPara *iface, ITextPara **ret)
 {
     ITextParaImpl *This = impl_from_ITextPara(iface);
@@ -3674,18 +4076,21 @@ static HRESULT WINAPI TextPara_SetStyle(ITextPara *iface, LONG value)
     return E_NOTIMPL;
 }
 
-static HRESULT WINAPI TextPara_GetAlignment(ITextPara *iface, LONG *value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%p)\n", This, value);
-    return E_NOTIMPL;
-}
+TEXTPARA_GETTER(GetAlignment, LONG, tom_alignment_from_pfa(format.wAlignment))
 
 static HRESULT WINAPI TextPara_SetAlignment(ITextPara *iface, LONG value)
 {
+    static const WORD pfa_from_tom_alignment[] = { PFA_LEFT, PFA_CENTER, PFA_RIGHT, PFA_JUSTIFY };
     ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%ld)\n", This, value);
-    return E_NOTIMPL;
+    PARAFORMAT2 format = { 0 };
+
+    TRACE("(%p)->(%ld)\n", This, value);
+
+    if (value < tomAlignLeft || value > tomAlignJustify)
+        return E_INVALIDARG;
+    format.dwMask = PFM_ALIGNMENT;
+    format.wAlignment = pfa_from_tom_alignment[value];
+    return textpara_set_format(This, &format);
 }
 
 static HRESULT WINAPI TextPara_GetHyphenation(ITextPara *iface, LONG *value)
@@ -3702,61 +4107,20 @@ static HRESULT WINAPI TextPara_SetHyphenation(ITextPara *iface, LONG value)
     return E_NOTIMPL;
 }
 
-static HRESULT WINAPI TextPara_GetFirstLineIndent(ITextPara *iface, FLOAT *value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%p)\n", This, value);
-    return E_NOTIMPL;
-}
+/* TOM: first line relative to the left indent; PARAFORMAT2: dxOffset is the other lines relative to the first */
+TEXTPARA_GETTER(GetFirstLineIndent, FLOAT, twips_to_points(-format.dxOffset))
 
-static HRESULT WINAPI TextPara_GetKeepTogether(ITextPara *iface, LONG *value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%p)\n", This, value);
-    return E_NOTIMPL;
-}
+TEXTPARA_EFFECT(KeepTogether, PFE_KEEP, 0)
 
-static HRESULT WINAPI TextPara_SetKeepTogether(ITextPara *iface, LONG value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%ld)\n", This, value);
-    return E_NOTIMPL;
-}
+TEXTPARA_EFFECT(KeepWithNext, PFE_KEEPNEXT, 0)
 
-static HRESULT WINAPI TextPara_GetKeepWithNext(ITextPara *iface, LONG *value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%p)\n", This, value);
-    return E_NOTIMPL;
-}
+TEXTPARA_GETTER(GetLeftIndent, FLOAT, twips_to_points(format.dxStartIndent + format.dxOffset))
 
-static HRESULT WINAPI TextPara_SetKeepWithNext(ITextPara *iface, LONG value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%ld)\n", This, value);
-    return E_NOTIMPL;
-}
+/* points for the "at least"/"exactly" rules, lines for tomLineSpaceMultiple: both are dyLineSpacing / 20 */
+TEXTPARA_GETTER(GetLineSpacing, FLOAT, twips_to_points(format.dyLineSpacing))
 
-static HRESULT WINAPI TextPara_GetLeftIndent(ITextPara *iface, FLOAT *value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%p)\n", This, value);
-    return E_NOTIMPL;
-}
-
-static HRESULT WINAPI TextPara_GetLineSpacing(ITextPara *iface, FLOAT *value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%p)\n", This, value);
-    return E_NOTIMPL;
-}
-
-static HRESULT WINAPI TextPara_GetLineSpacingRule(ITextPara *iface, LONG *value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%p)\n", This, value);
-    return E_NOTIMPL;
-}
+/* tomLineSpaceSingle .. tomLineSpaceMultiple equal PARAFORMAT2 bLineSpacingRule 0 .. 5 */
+TEXTPARA_GETTER(GetLineSpacingRule, LONG, format.bLineSpacingRule)
 
 static HRESULT WINAPI TextPara_GetListAlignment(ITextPara *iface, LONG *value)
 {
@@ -3772,193 +4136,208 @@ static HRESULT WINAPI TextPara_SetListAlignment(ITextPara *iface, LONG value)
     return E_NOTIMPL;
 }
 
-static HRESULT WINAPI TextPara_GetListLevelIndex(ITextPara *iface, LONG *value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%p)\n", This, value);
-    return E_NOTIMPL;
-}
+/* shortcut: Wine keeps no nested list levels, so a list paragraph is always on level 1; store a level when nested lists are needed. */
+TEXTPARA_GETTER(GetListLevelIndex, LONG, format.wNumbering ? 1 : 0)
 
 static HRESULT WINAPI TextPara_SetListLevelIndex(ITextPara *iface, LONG value)
 {
     ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%ld)\n", This, value);
-    return E_NOTIMPL;
+
+    /* PARAFORMAT2 has no list level: accepted but not stored, see GetListLevelIndex */
+    FIXME("(%p)->(%ld): level not stored\n", This, value);
+
+    if (!get_range_reole(This->range))
+        return CO_E_RELEASED;
+    return value < 0 ? E_INVALIDARG : S_OK;
 }
 
-static HRESULT WINAPI TextPara_GetListStart(ITextPara *iface, LONG *value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%p)\n", This, value);
-    return E_NOTIMPL;
-}
+TEXTPARA_GETTER(GetListStart, LONG, format.wNumberingStart)
 
-static HRESULT WINAPI TextPara_SetListStart(ITextPara *iface, LONG value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%ld)\n", This, value);
-    return E_NOTIMPL;
-}
+TEXTPARA_SETTER(SetListStart, LONG, PFM_NUMBERINGSTART, format.wNumberingStart = value)
 
-static HRESULT WINAPI TextPara_GetListTab(ITextPara *iface, FLOAT *value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%p)\n", This, value);
-    return E_NOTIMPL;
-}
+TEXTPARA_GETTER(GetListTab, FLOAT, twips_to_points(format.wNumberingTab))
 
-static HRESULT WINAPI TextPara_SetListTab(ITextPara *iface, FLOAT value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%.2f)\n", This, value);
-    return E_NOTIMPL;
-}
+TEXTPARA_SETTER(SetListTab, FLOAT, PFM_NUMBERINGTAB, format.wNumberingTab = points_to_twips(value))
 
-static HRESULT WINAPI TextPara_GetListType(ITextPara *iface, LONG *value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%p)\n", This, value);
-    return E_NOTIMPL;
-}
+/* PFN_BULLET .. PFN_UCROMAN have the same values as tomListBullet .. tomListNumberAsUCRoman.
+   shortcut: numbering style (parentheses, period) is not reported, add it from wNumberingStyle when needed. */
+TEXTPARA_GETTER(GetListType, LONG, format.wNumbering)
 
 static HRESULT WINAPI TextPara_SetListType(ITextPara *iface, LONG value)
 {
     ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%ld)\n", This, value);
-    return E_NOTIMPL;
+    PARAFORMAT2 format = { 0 };
+
+    TRACE("(%p)->(%ld)\n", This, value);
+
+    /* shortcut: only the list kind (low word) is applied, not the tomListParentheses etc. style bits */
+    if ((value & 0xffff) > tomListNumberAsUCRoman)
+        return E_INVALIDARG;
+    format.dwMask = PFM_NUMBERING;
+    format.wNumbering = value & 0xffff;
+    return textpara_set_format(This, &format);
 }
 
-static HRESULT WINAPI TextPara_GetNoLineNumber(ITextPara *iface, LONG *value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%p)\n", This, value);
-    return E_NOTIMPL;
-}
+TEXTPARA_EFFECT(NoLineNumber, PFE_NOLINENUMBER, 0)
 
-static HRESULT WINAPI TextPara_SetNoLineNumber(ITextPara *iface, LONG value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%ld)\n", This, value);
-    return E_NOTIMPL;
-}
+TEXTPARA_EFFECT(PageBreakBefore, PFE_PAGEBREAKBEFORE, 0)
 
-static HRESULT WINAPI TextPara_GetPageBreakBefore(ITextPara *iface, LONG *value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%p)\n", This, value);
-    return E_NOTIMPL;
-}
+TEXTPARA_GETTER(GetRightIndent, FLOAT, twips_to_points(format.dxRightIndent))
 
-static HRESULT WINAPI TextPara_SetPageBreakBefore(ITextPara *iface, LONG value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%ld)\n", This, value);
-    return E_NOTIMPL;
-}
-
-static HRESULT WINAPI TextPara_GetRightIndent(ITextPara *iface, FLOAT *value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%p)\n", This, value);
-    return E_NOTIMPL;
-}
-
-static HRESULT WINAPI TextPara_SetRightIndent(ITextPara *iface, FLOAT value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%.2f)\n", This, value);
-    return E_NOTIMPL;
-}
+TEXTPARA_SETTER(SetRightIndent, FLOAT, PFM_RIGHTINDENT, format.dxRightIndent = points_to_twips(value))
 
 static HRESULT WINAPI TextPara_SetIndents(ITextPara *iface, FLOAT StartIndent, FLOAT LeftIndent, FLOAT RightIndent)
 {
     ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%.2f %.2f %.2f)\n", This, StartIndent, LeftIndent, RightIndent);
-    return E_NOTIMPL;
+    PARAFORMAT2 current, format = { 0 };
+    FLOAT first_line_relative, left_indent;
+    HRESULT hr;
+
+    TRACE("(%p)->(%.2f %.2f %.2f)\n", This, StartIndent, LeftIndent, RightIndent);
+
+    /* tomUndefined keeps that indent; StartIndent is the first line relative to LeftIndent */
+    if (FAILED(hr = textpara_get_format(This, &current)))
+        return hr;
+    first_line_relative = StartIndent == tomUndefined ? twips_to_points(-current.dxOffset) : StartIndent;
+    left_indent = LeftIndent == tomUndefined ? twips_to_points(current.dxStartIndent + current.dxOffset) : LeftIndent;
+    format.dwMask = PFM_STARTINDENT | PFM_OFFSET;
+    format.dxStartIndent = points_to_twips(left_indent + first_line_relative);
+    format.dxOffset = -points_to_twips(first_line_relative);
+    if (RightIndent != tomUndefined)
+    {
+        format.dwMask |= PFM_RIGHTINDENT;
+        format.dxRightIndent = points_to_twips(RightIndent);
+    }
+    return textpara_set_format(This, &format);
 }
 
 static HRESULT WINAPI TextPara_SetLineSpacing(ITextPara *iface, LONG LineSpacingRule, FLOAT LineSpacing)
 {
     ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%ld %.2f)\n", This, LineSpacingRule, LineSpacing);
-    return E_NOTIMPL;
+    PARAFORMAT2 format = { 0 };
+
+    TRACE("(%p)->(%ld %.2f)\n", This, LineSpacingRule, LineSpacing);
+
+    if (LineSpacingRule < tomLineSpaceSingle || LineSpacingRule > tomLineSpaceMultiple)
+        return E_INVALIDARG;
+    format.dwMask = PFM_LINESPACING;
+    format.bLineSpacingRule = LineSpacingRule;
+    format.dyLineSpacing = points_to_twips(LineSpacing);
+    return textpara_set_format(This, &format);
 }
 
-static HRESULT WINAPI TextPara_GetSpaceAfter(ITextPara *iface, FLOAT *value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%p)\n", This, value);
-    return E_NOTIMPL;
-}
+TEXTPARA_GETTER(GetSpaceAfter, FLOAT, twips_to_points(format.dySpaceAfter))
 
-static HRESULT WINAPI TextPara_SetSpaceAfter(ITextPara *iface, FLOAT value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%.2f)\n", This, value);
-    return E_NOTIMPL;
-}
+TEXTPARA_SETTER(SetSpaceAfter, FLOAT, PFM_SPACEAFTER, format.dySpaceAfter = points_to_twips(value))
 
-static HRESULT WINAPI TextPara_GetSpaceBefore(ITextPara *iface, FLOAT *value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%p)\n", This, value);
-    return E_NOTIMPL;
-}
+TEXTPARA_GETTER(GetSpaceBefore, FLOAT, twips_to_points(format.dySpaceBefore))
 
-static HRESULT WINAPI TextPara_SetSpaceBefore(ITextPara *iface, FLOAT value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%.2f)\n", This, value);
-    return E_NOTIMPL;
-}
+TEXTPARA_SETTER(SetSpaceBefore, FLOAT, PFM_SPACEBEFORE, format.dySpaceBefore = points_to_twips(value))
 
-static HRESULT WINAPI TextPara_GetWidowControl(ITextPara *iface, LONG *value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%p)\n", This, value);
-    return E_NOTIMPL;
-}
+TEXTPARA_EFFECT(WidowControl, PFE_NOWIDOWCONTROL, 1)
 
-static HRESULT WINAPI TextPara_SetWidowControl(ITextPara *iface, LONG value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%ld)\n", This, value);
-    return E_NOTIMPL;
-}
+/* PARAFORMAT2 rgxTabs[]: bits 0-23 position in twips, 24-27 alignment, 28-31 leader;
+   the alignment and leader codes are the same numbers as TOM's tomAlign... and tomSpaces/tomDots/... */
+#define TAB_POSITION(tab) ((tab) & 0x00ffffff)
+#define TAB_ALIGNMENT(tab) (((tab) >> 24) & 0xf)
+#define TAB_LEADER(tab) (((tab) >> 28) & 0xf)
 
-static HRESULT WINAPI TextPara_GetTabCount(ITextPara *iface, LONG *value)
-{
-    ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%p)\n", This, value);
-    return E_NOTIMPL;
-}
+TEXTPARA_GETTER(GetTabCount, LONG, format.cTabCount)
 
 static HRESULT WINAPI TextPara_AddTab(ITextPara *iface, FLOAT tbPos, LONG tbAlign, LONG tbLeader)
 {
     ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%.2f %ld %ld)\n", This, tbPos, tbAlign, tbLeader);
-    return E_NOTIMPL;
+    LONG new_tab = points_to_twips(tbPos), insert_at, i;
+    PARAFORMAT2 format;
+    HRESULT hr;
+
+    TRACE("(%p)->(%.2f %ld %ld)\n", This, tbPos, tbAlign, tbLeader);
+
+    if (new_tab < 0 || new_tab > 0x00ffffff || tbAlign < tomAlignLeft || tbAlign > tomAlignBar ||
+        tbLeader < tomSpaces || tbLeader > 5 /* tomEquals */)
+        return E_INVALIDARG;
+    if (FAILED(hr = textpara_get_format(This, &format)))
+        return hr;
+    new_tab |= (tbAlign << 24) | (tbLeader << 28);
+    /* keep the tabs sorted by position; a tab at the same position is replaced */
+    for (insert_at = 0; insert_at < format.cTabCount; insert_at++)
+        if (TAB_POSITION(format.rgxTabs[insert_at]) >= TAB_POSITION(new_tab)) break;
+    if (insert_at < format.cTabCount && TAB_POSITION(format.rgxTabs[insert_at]) == TAB_POSITION(new_tab))
+        format.rgxTabs[insert_at] = new_tab;
+    else
+    {
+        if (format.cTabCount >= MAX_TAB_STOPS)
+            return E_OUTOFMEMORY;
+        for (i = format.cTabCount; i > insert_at; i--)
+            format.rgxTabs[i] = format.rgxTabs[i - 1];
+        format.rgxTabs[insert_at] = new_tab;
+        format.cTabCount++;
+    }
+    format.dwMask = PFM_TABSTOPS;
+    return textpara_set_format(This, &format);
 }
 
 static HRESULT WINAPI TextPara_ClearAllTabs(ITextPara *iface)
 {
     ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)\n", This);
-    return E_NOTIMPL;
+    PARAFORMAT2 format = { 0 };
+
+    TRACE("(%p)\n", This);
+
+    format.dwMask = PFM_TABSTOPS;
+    return textpara_set_format(This, &format);
 }
 
 static HRESULT WINAPI TextPara_DeleteTab(ITextPara *iface, FLOAT pos)
 {
     ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%.2f)\n", This, pos);
-    return E_NOTIMPL;
+    LONG position = points_to_twips(pos), i, kept = 0;
+    PARAFORMAT2 format;
+    HRESULT hr;
+
+    TRACE("(%p)->(%.2f)\n", This, pos);
+
+    if (position <= 0)
+        return E_INVALIDARG;
+    if (FAILED(hr = textpara_get_format(This, &format)))
+        return hr;
+    for (i = 0; i < format.cTabCount; i++)
+        if (TAB_POSITION(format.rgxTabs[i]) != position)
+            format.rgxTabs[kept++] = format.rgxTabs[i];
+    if (kept == format.cTabCount)
+        return S_FALSE;
+    format.cTabCount = kept;
+    format.dwMask = PFM_TABSTOPS;
+    return textpara_set_format(This, &format);
 }
 
 static HRESULT WINAPI TextPara_GetTab(ITextPara *iface, LONG iTab, FLOAT *ptbPos, LONG *ptbAlign, LONG *ptbLeader)
 {
     ITextParaImpl *This = impl_from_ITextPara(iface);
-    FIXME("(%p)->(%ld %p %p %p)\n", This, iTab, ptbPos, ptbAlign, ptbLeader);
-    return E_NOTIMPL;
+    PARAFORMAT2 format;
+    HRESULT hr;
+
+    TRACE("(%p)->(%ld %p %p %p)\n", This, iTab, ptbPos, ptbAlign, ptbLeader);
+
+    if (!ptbPos || !ptbAlign || !ptbLeader)
+        return E_INVALIDARG;
+    if (FAILED(hr = textpara_get_format(This, &format)))
+        return hr;
+    /* shortcut: only tab indexes; tomTabBack/tomTabNext/tomTabHere (relative to a position) are not supported */
+    if (iTab < 0)
+    {
+        FIXME("tab %ld not supported\n", iTab);
+        return E_NOTIMPL;
+    }
+    if (iTab >= format.cTabCount)
+    {
+        *ptbPos = 0;
+        return S_FALSE;
+    }
+    *ptbPos = twips_to_points(TAB_POSITION(format.rgxTabs[iTab]));
+    *ptbAlign = TAB_ALIGNMENT(format.rgxTabs[iTab]);
+    *ptbLeader = TAB_LEADER(format.rgxTabs[iTab]);
+    return S_OK;
 }
 
 static ITextParaVtbl textparavtbl = {
@@ -4179,22 +4558,38 @@ static HRESULT WINAPI ITextDocument2Old_fnSetSaved(ITextDocument2Old *iface, LON
 static HRESULT WINAPI ITextDocument2Old_fnGetDefaultTabStop(ITextDocument2Old *iface, float *pValue)
 {
     struct text_services *services = impl_from_ITextDocument2Old(iface);
-    FIXME("stub %p\n", services);
-    return E_NOTIMPL;
+
+    TRACE("(%p)->(%p)\n", services, pValue);
+
+    if (!pValue)
+        return E_INVALIDARG;
+    *pValue = twips_to_points(services->editor->default_tab_twips);
+    return S_OK;
 }
 
 static HRESULT WINAPI ITextDocument2Old_fnSetDefaultTabStop(ITextDocument2Old *iface, float Value)
 {
     struct text_services *services = impl_from_ITextDocument2Old(iface);
-    FIXME("stub %p\n", services);
-    return E_NOTIMPL;
+    LONG new_tab_twips = points_to_twips(Value) + 0.5f;
+
+    TRACE("(%p)->(%.2f)\n", services, Value);
+
+    if (new_tab_twips <= 0)
+        return E_INVALIDARG;
+    services->editor->default_tab_twips = new_tab_twips;
+    editor_mark_rewrap_all(services->editor);
+    ME_UpdateRepaint(services->editor, FALSE);
+    return S_OK;
 }
 
 static HRESULT WINAPI ITextDocument2Old_fnNew(ITextDocument2Old *iface)
 {
     struct text_services *services = impl_from_ITextDocument2Old(iface);
-    FIXME("stub %p\n", services);
-    return E_NOTIMPL;
+
+    TRACE("(%p)\n", services);
+
+    /* An empty document: no text, no undo history, not modified. */
+    return ITextServices_TxSetText(&services->ITextServices_iface, NULL);
 }
 
 static HRESULT WINAPI ITextDocument2Old_fnOpen(ITextDocument2Old *iface, VARIANT *pVar,
@@ -5010,7 +5405,7 @@ static HRESULT WINAPI ITextSelection_fnExpand(ITextSelection *me, LONG unit, LON
         return CO_E_RELEASED;
 
     ITextSelection_QueryInterface(me, &IID_ITextRange, (void**)&range);
-    hr = textrange_expand(range, unit, delta);
+    hr = textrange_expand(range, This->services->editor, unit, delta);
     ITextRange_Release(range);
     return hr;
 }
@@ -5018,13 +5413,18 @@ static HRESULT WINAPI ITextSelection_fnExpand(ITextSelection *me, LONG unit, LON
 static HRESULT WINAPI ITextSelection_fnGetIndex(ITextSelection *me, LONG unit, LONG *index)
 {
     struct text_selection *This = impl_from_ITextSelection(me);
+    ITextRange *range = NULL;
+    HRESULT hr;
 
-    FIXME("(%p)->(%ld %p): stub\n", This, unit, index);
+    TRACE("(%p)->(%ld %p)\n", This, unit, index);
 
     if (!This->services)
         return CO_E_RELEASED;
 
-    return E_NOTIMPL;
+    ITextSelection_QueryInterface(me, &IID_ITextRange, (void **)&range);
+    hr = textrange_getindex(range, This->services->editor, unit, index);
+    ITextRange_Release(range);
+    return hr;
 }
 
 static HRESULT WINAPI ITextSelection_fnSetIndex(ITextSelection *me, LONG unit, LONG index,
@@ -5144,7 +5544,7 @@ static HRESULT WINAPI ITextSelection_fnStartOf(ITextSelection *me, LONG unit, LO
         return CO_E_RELEASED;
 
     ITextSelection_QueryInterface(me, &IID_ITextRange, (void**)&range);
-    hr = textrange_startof(range, unit, extend, delta);
+    hr = textrange_startof(range, This->services->editor, unit, extend, delta);
     ITextRange_Release(range);
     return hr;
 }
@@ -5437,13 +5837,18 @@ static HRESULT WINAPI ITextSelection_fnChangeCase(ITextSelection *me, LONG type)
 static HRESULT WINAPI ITextSelection_fnGetPoint(ITextSelection *me, LONG type, LONG *cx, LONG *cy)
 {
     struct text_selection *This = impl_from_ITextSelection(me);
+    ITextRange *range = NULL;
+    HRESULT hr;
 
-    FIXME("(%p)->(%ld %p %p): stub\n", This, type, cx, cy);
+    TRACE("(%p)->(%ld %p %p)\n", This, type, cx, cy);
 
     if (!This->services)
         return CO_E_RELEASED;
 
-    return E_NOTIMPL;
+    ITextSelection_QueryInterface(me, &IID_ITextRange, (void **)&range);
+    hr = textrange_getpoint(range, This->services->editor, type, cx, cy);
+    ITextRange_Release(range);
+    return hr;
 }
 
 static HRESULT WINAPI ITextSelection_fnSetPoint(ITextSelection *me, LONG x, LONG y, LONG type,
