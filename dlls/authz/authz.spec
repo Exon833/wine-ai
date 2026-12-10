@@ -1,16 +1,16 @@
-@ stdcall AuthzAccessCheck(long long ptr long ptr ptr long ptr ptr)
-@ stub AuthzAddSidsToContext
+@ stdcall AuthzAccessCheck(long ptr ptr ptr ptr ptr long ptr ptr)
+@ stdcall AuthzAddSidsToContext(ptr ptr long ptr long ptr)
 @ stub AuthzCachedAccessCheck
 @ stub AuthzEnumerateSecurityEventSources
 @ stub AuthzEvaluateSacl
 @ stub AuthzFreeAuditEvent
-@ stdcall AuthzFreeContext(long)
-@ stub AuthzFreeHandle
+@ stdcall AuthzFreeContext(ptr)
+@ stdcall AuthzFreeHandle(ptr)
 @ stdcall AuthzFreeResourceManager(ptr)
-@ stub AuthzGetInformationFromContext
-@ stub AuthzInitializeContextFromAuthzContext
-@ stdcall AuthzInitializeContextFromSid(long ptr long ptr int64 ptr ptr)
-@ stdcall AuthzInitializeContextFromToken(long long long ptr int64 ptr ptr)
+@ stdcall AuthzGetInformationFromContext(ptr long long ptr ptr)
+@ stdcall AuthzInitializeContextFromAuthzContext(long ptr ptr int64 ptr ptr)
+@ stdcall AuthzInitializeContextFromSid(long ptr ptr ptr int64 ptr ptr)
+@ stdcall AuthzInitializeContextFromToken(long ptr ptr ptr int64 ptr ptr)
 @ stub AuthzInitializeObjectAccessAuditEvent
 @ stub AuthzInitializeObjectAccessAuditEvent2
 @ stdcall AuthzInitializeResourceManager(long ptr ptr ptr wstr ptr)

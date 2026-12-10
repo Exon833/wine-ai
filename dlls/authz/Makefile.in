@@ -1,4 +1,6 @@
 MODULE    = authz.dll
+IMPORTLIB = authz
+IMPORTS   = advapi32
 
 EXTRADLLFLAGS = -Wb,--prefer-native
 

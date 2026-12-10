@@ -1,0 +1,5 @@
+TESTDLL   = authz.dll
+IMPORTS   = authz advapi32
+
+SOURCES = \
+	authz.c

@@ -90,6 +90,23 @@ typedef struct _AUTHZ_SOURCE_SCHEMA_REGISTRATION
     AUTHZ_REGISTRATION_OBJECT_TYPE_NAME_OFFSET ObjectTypeNames[ANYSIZE_ARRAY];
 } AUTHZ_SOURCE_SCHEMA_REGISTRATION, *PAUTHZ_SOURCE_SCHEMA_REGISTRATION;
 
+#define AUTHZ_RM_FLAG_NO_AUDIT                       0x1
+#define AUTHZ_RM_FLAG_INITIALIZE_UNDER_IMPERSONATION 0x2
+#define AUTHZ_SKIP_TOKEN_GROUPS                      0x2
+#define AUTHZ_REQUIRE_S4U_LOGON                      0x4
+#define AUTHZ_COMPUTE_PRIVILEGES                     0x8
+
+typedef enum _AUTHZ_CONTEXT_INFORMATION_CLASS
+{
+    AuthzContextInfoUserSid = 1,
+    AuthzContextInfoGroupsSids,
+    AuthzContextInfoRestrictedSids,
+    AuthzContextInfoPrivileges,
+    AuthzContextInfoExpirationTime,
+    AuthzContextInfoServerContext,
+    AuthzContextInfoIdentifier,
+} AUTHZ_CONTEXT_INFORMATION_CLASS;
+
 BOOL WINAPI AuthzInitializeResourceManager(DWORD flags, PFN_AUTHZ_DYNAMIC_ACCESS_CHECK access_checker,
         PFN_AUTHZ_COMPUTE_DYNAMIC_GROUPS compute_dyn_groups, PFN_AUTHZ_FREE_DYNAMIC_GROUPS free_dyn_groups,
         const WCHAR *managername, AUTHZ_RESOURCE_MANAGER_HANDLE *handle );
@@ -112,6 +129,15 @@ BOOL WINAPI AuthzInitializeContextFromSid(DWORD flags, PSID sid,
 BOOL WINAPI AuthzInitializeContextFromToken(DWORD flags, HANDLE token_handle,
         AUTHZ_RESOURCE_MANAGER_HANDLE resource_manager, LARGE_INTEGER *expire_time,
         LUID id, void *dynamic_group, AUTHZ_CLIENT_CONTEXT_HANDLE *client_context);
+
+BOOL WINAPI AuthzInitializeContextFromAuthzContext(DWORD flags, AUTHZ_CLIENT_CONTEXT_HANDLE client_context,
+        LARGE_INTEGER *expire_time, LUID id, void *dynamic_group, AUTHZ_CLIENT_CONTEXT_HANDLE *new_client_context);
+BOOL WINAPI AuthzAddSidsToContext(AUTHZ_CLIENT_CONTEXT_HANDLE client_context, SID_AND_ATTRIBUTES *sids,
+        DWORD sid_count, SID_AND_ATTRIBUTES *restricted_sids, DWORD restricted_sid_count,
+        AUTHZ_CLIENT_CONTEXT_HANDLE *new_client_context);
+BOOL WINAPI AuthzGetInformationFromContext(AUTHZ_CLIENT_CONTEXT_HANDLE client_context,
+        AUTHZ_CONTEXT_INFORMATION_CLASS info_class, DWORD buffer_size, DWORD *size_required, void *buffer);
+BOOL WINAPI AuthzFreeHandle(AUTHZ_ACCESS_CHECK_RESULTS_HANDLE handle);
 
 #ifdef __cplusplus
 }
