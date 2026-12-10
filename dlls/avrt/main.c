@@ -54,9 +54,14 @@ HANDLE WINAPI AvSetMmThreadCharacteristicsA(const char *name, DWORD *index)
     return ret;
 }
 
+/* the handle keeps the priority to restore, offset so it is never NULL */
+#define PRIORITY_HANDLE_BASE 0x100
+
 HANDLE WINAPI AvSetMmThreadCharacteristicsW(const WCHAR *name, DWORD *index)
 {
-    FIXME("(%s,%p): stub\n", debugstr_w(name), index);
+    int priority = GetThreadPriority(GetCurrentThread());
+
+    TRACE("(%s,%p) old priority %d\n", debugstr_w(name), index, priority);
 
     if (!name)
     {
@@ -70,7 +75,9 @@ HANDLE WINAPI AvSetMmThreadCharacteristicsW(const WCHAR *name, DWORD *index)
         return NULL;
     }
 
-    return (HANDLE)0x12345678;
+    /* MMCSS runs every task category above normal threads; time critical is the closest Wine priority */
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    return (HANDLE)(INT_PTR)(priority + PRIORITY_HANDLE_BASE);
 }
 
 BOOL WINAPI AvQuerySystemResponsiveness(HANDLE AvrtHandle, ULONG *value)
@@ -81,8 +88,8 @@ BOOL WINAPI AvQuerySystemResponsiveness(HANDLE AvrtHandle, ULONG *value)
 
 BOOL WINAPI AvRevertMmThreadCharacteristics(HANDLE AvrtHandle)
 {
-    FIXME("(%p): stub\n", AvrtHandle);
-    return TRUE;
+    TRACE("(%p)\n", AvrtHandle);
+    return SetThreadPriority(GetCurrentThread(), (INT_PTR)AvrtHandle - PRIORITY_HANDLE_BASE);
 }
 
 BOOL WINAPI AvSetMmThreadPriority(HANDLE AvrtHandle, AVRT_PRIORITY prio)
@@ -117,7 +124,7 @@ HANDLE WINAPI AvSetMmMaxThreadCharacteristicsA(const char *task1, const char *ta
 
 HANDLE WINAPI AvSetMmMaxThreadCharacteristicsW(const WCHAR *task1, const WCHAR *task2, DWORD *index)
 {
-    FIXME("(%s,%s,%p): stub\n", debugstr_w(task1), debugstr_w(task2), index);
+    FIXME("(%s,%s,%p): semi-stub\n", debugstr_w(task1), debugstr_w(task2), index);
 
     if (!task1 || task2)
     {
@@ -125,11 +132,5 @@ HANDLE WINAPI AvSetMmMaxThreadCharacteristicsW(const WCHAR *task1, const WCHAR *
         return NULL;
     }
 
-    if (!index)
-    {
-        SetLastError(ERROR_INVALID_HANDLE);
-        return NULL;
-    }
-
-    return (HANDLE)0x12345678;
+    return AvSetMmThreadCharacteristicsW(task1, index);
 }
