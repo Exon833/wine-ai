@@ -3469,6 +3469,37 @@ struct std_handle_test
     DWORD is_broken; /* Win7 broken file types */
 };
 
+/* a CREATE_NO_WINDOW child must not keep a copy of the parent's stdout pipe, or the reader never sees EOF */
+static void test_StdHandleNoWindowPipe(void)
+{
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, TRUE };
+    STARTUPINFOA si = { sizeof(si) };
+    HANDLE rd, wr, old_out = GetStdHandle(STD_OUTPUT_HANDLE);
+    char cmd[MAX_PATH + 32];
+    PROCESS_INFORMATION pi;
+    DWORD avail;
+    BOOL ret;
+
+    ret = CreatePipe(&rd, &wr, &sa, 0);
+    ok(ret, "CreatePipe failed %lu\n", GetLastError());
+    SetStdHandle(STD_OUTPUT_HANDLE, wr);
+    sprintf(cmd, "\"%s\" process wait", selfname);
+    ret = CreateProcessA(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    SetStdHandle(STD_OUTPUT_HANDLE, old_out);
+    ok(ret, "CreateProcess failed %lu\n", GetLastError());
+    CloseHandle(wr);
+
+    SetLastError(0xdeadbeef);
+    ret = PeekNamedPipe(rd, NULL, 0, NULL, &avail, NULL);
+    ok(!ret && GetLastError() == ERROR_BROKEN_PIPE, "got ret %d error %lu\n", ret, GetLastError());
+
+    TerminateProcess(pi.hProcess, 0);
+    WaitForSingleObject(pi.hProcess, 5000);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    CloseHandle(rd);
+}
+
 static void test_StdHandleInheritance(void)
 {
     HANDLE hsavestd[3];
@@ -3556,6 +3587,17 @@ static void test_StdHandleInheritance(void)
         {ARG_STD         | ARG_CP_INHERIT | ARG_HANDLE_INHERIT | H_DISK,     HATTR_NULL},
         {ARG_STARTUPINFO | ARG_CP_INHERIT | ARG_HANDLE_INHERIT | H_DISK,     HATTR_TYPE | HATTR_INHERIT | FILE_TYPE_DISK},
     },
+    /* the child gets a new console: parent std handles are not passed, CUI gets the new console's handles */
+    nowindow_cui[] =
+    {
+        {ARG_STD         | ARG_CP_INHERIT | ARG_HANDLE_INHERIT | H_PIPE,     HATTR_TYPE | HATTR_INHERIT | FILE_TYPE_CHAR},
+        {ARG_STD         |                  ARG_HANDLE_INHERIT | H_PIPE,     HATTR_TYPE | HATTR_INHERIT | FILE_TYPE_CHAR},
+    },
+    nowindow_gui[] =
+    {
+        {ARG_STD         | ARG_CP_INHERIT | ARG_HANDLE_INHERIT | H_PIPE,     HATTR_NULL},
+        {ARG_STD         |                  ARG_HANDLE_INHERIT | H_PIPE,     HATTR_NULL},
+    },
     pseudoconsole_cui[] =
     {
         /* all others handles type behave as H_DISK */
@@ -3606,6 +3648,8 @@ static void test_StdHandleInheritance(void)
         X(0,                                               FALSE, nothing_gui),
         X(DETACHED_PROCESS,                                TRUE,  detached_cui),
         X(DETACHED_PROCESS,                                FALSE, detached_gui),
+        X(CREATE_NO_WINDOW,                                TRUE,  nowindow_cui),
+        X(CREATE_NO_WINDOW,                                FALSE, nowindow_gui),
         X(EXTENDED_STARTUPINFO_PRESENT,                    TRUE,  pseudoconsole_cui),
         X(EXTENDED_STARTUPINFO_PRESENT | DETACHED_PROCESS, TRUE,  detached_cui),
         /* not testing gui + pseudo console, behaves like without pseudo console */
@@ -5841,6 +5885,7 @@ START_TEST(process)
     test_RegistryQuota();
     test_DuplicateHandle();
     test_StdHandleInheritance();
+    test_StdHandleNoWindowPipe();
     test_GetNumaProcessorNode();
     test_session_info();
     test_GetLogicalProcessorInformationEx();
