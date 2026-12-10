@@ -1186,6 +1186,7 @@ static void dump_delete_key_value_request( const struct delete_key_value_request
 static void dump_load_registry_request( const struct load_registry_request *req )
 {
     fprintf( stderr, " file=%04x", req->file );
+    fprintf( stderr, ", flags=%08x", req->flags );
     dump_varargs_object_attributes( ", objattr=", cur_size );
 }
 

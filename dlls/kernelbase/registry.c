@@ -3213,13 +3213,16 @@ cleanup:
  */
 LSTATUS WINAPI RegLoadAppKeyA(const char *file, HKEY *result, REGSAM sam, DWORD options, DWORD reserved)
 {
-    FIXME("%s %p %lu %lu %lu: stub\n", wine_dbgstr_a(file), result, sam, options, reserved);
+    UNICODE_STRING fileW;
+    LSTATUS ret;
 
     if (!file || reserved)
         return ERROR_INVALID_PARAMETER;
-
-    *result = (HKEY)0xdeadbeef;
-    return ERROR_SUCCESS;
+    if (!RtlCreateUnicodeStringFromAsciiz( &fileW, file ))
+        return ERROR_NOT_ENOUGH_MEMORY;
+    ret = RegLoadAppKeyW( fileW.Buffer, result, sam, options, reserved );
+    RtlFreeUnicodeString( &fileW );
+    return ret;
 }
 
 /******************************************************************************
@@ -3228,13 +3231,33 @@ LSTATUS WINAPI RegLoadAppKeyA(const char *file, HKEY *result, REGSAM sam, DWORD 
  */
 LSTATUS WINAPI RegLoadAppKeyW(const WCHAR *file, HKEY *result, REGSAM sam, DWORD options, DWORD reserved)
 {
-    FIXME("%s %p %lu %lu %lu: stub\n", wine_dbgstr_w(file), result, sam, options, reserved);
+    static LONG count;
+    OBJECT_ATTRIBUTES attr, file_attr;
+    UNICODE_STRING name, filename;
+    LARGE_INTEGER now;
+    WCHAR buffer[64];
+    NTSTATUS status;
+
+    TRACE("%s %p %#lx %#lx %lu\n", debugstr_w(file), result, sam, options, reserved);
 
     if (!file || reserved)
         return ERROR_INVALID_PARAMETER;
+    if (options) FIXME("options %#lx not supported\n", options);
 
-    *result = (HKEY)0xdeadbeef;
-    return ERROR_SUCCESS;
+    /* a unique key in the private root of application hives */
+    NtQuerySystemTime( &now );
+    swprintf( buffer, ARRAY_SIZE(buffer), L"\\REGISTRY\\A\\{%08lx-%08lx-%08lx}",
+              GetCurrentProcessId(), now.LowPart, InterlockedIncrement( &count ) );
+    RtlInitUnicodeString( &name, buffer );
+    InitializeObjectAttributes( &attr, &name, OBJ_CASE_INSENSITIVE, 0, NULL );
+    if (!RtlDosPathNameToNtPathName_U( file, &filename, NULL, NULL ))
+        return ERROR_PATH_NOT_FOUND;
+    InitializeObjectAttributes( &file_attr, &filename, OBJ_CASE_INSENSITIVE, 0, NULL );
+
+    /* shortcut: a missing file is not created as an empty hive, changes are not written back */
+    status = NtLoadKeyEx( &attr, &file_attr, REG_APP_HIVE, 0, 0, sam, (HANDLE *)result, NULL );
+    RtlFreeUnicodeString( &filename );
+    return RtlNtStatusToDosError( status );
 }
 
 

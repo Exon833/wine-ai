@@ -1708,7 +1708,7 @@ static void test_reg_load_app_key(void)
     ok(appkey != NULL, "got a null key\n");
 
     ret = RegSetValueExA(appkey, "testkey", 0, REG_BINARY, test_data, sizeof(test_data));
-    todo_wine ok(ret == ERROR_SUCCESS, "couldn't set key value %lx\n", ret);
+    ok(ret == ERROR_SUCCESS, "couldn't set key value %lx\n", ret);
     RegCloseKey(appkey);
 
     wait_file_available(hivefilepath);

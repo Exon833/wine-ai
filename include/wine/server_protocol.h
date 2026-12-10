@@ -2705,7 +2705,9 @@ struct load_registry_request
 {
     struct request_header __header;
     obj_handle_t file;
+    unsigned int flags;
     /* VARARG(objattr,object_attributes); */
+    char __pad_20[4];
 };
 struct load_registry_reply
 {
@@ -7108,6 +7110,6 @@ union generic_reply
     struct d3dkmt_mutex_release_reply d3dkmt_mutex_release_reply;
 };
 
-#define SERVER_PROTOCOL_VERSION 931
+#define SERVER_PROTOCOL_VERSION 932
 
 #endif /* __WINE_WINE_SERVER_PROTOCOL_H */

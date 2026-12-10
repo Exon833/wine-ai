@@ -1785,6 +1785,188 @@ static void load_keys( struct key *key, const char *filename, FILE *f, int prefi
     free( info.tmp );
 }
 
+/* binary hive (regf) files; tools/winedump/reg.c documents the layout */
+#define REGF_BLOCK 4096       /* header size, cell offsets are relative to its end */
+#define REGF_DB_SEGMENT 16344 /* data size of one big data segment */
+
+struct regf
+{
+    const unsigned char *data;
+    size_t               size;
+    size_t               budget;  /* keys and values left to load, bounds work on corrupt hives */
+};
+
+struct regf_nk
+{
+    int            size;
+    char           sig[2];   /* "nk" */
+    unsigned short flags;
+    timeout_t      modif;
+    unsigned int   unk1, parent, subkeys, volatile_subkeys, subkeys_list, volatile_subkeys_list;
+    unsigned int   values, values_list, security, class, max_name, max_class, max_value_name, max_value;
+    unsigned int   unk2;
+    unsigned short name_len, class_len;
+};
+
+struct regf_vk
+{
+    int            size;
+    char           sig[2];   /* "vk" */
+    unsigned short name_len;
+    unsigned int   data_size;  /* high bit: data stored in data_off */
+    unsigned int   data_off;
+    unsigned int   type;
+    unsigned short flags;      /* 1: ASCII name */
+    unsigned short unk;
+};
+
+struct regf_list
+{
+    int            size;
+    char           sig[2];   /* "lf", "lh", "li", "ri" or "db" */
+    unsigned short count;
+};
+
+/* return a pointer to size bytes at a cell offset, or NULL if out of the file */
+static const void *regf_cell( const struct regf *hive, unsigned int off, size_t size )
+{
+    if (off > hive->size - REGF_BLOCK || size > hive->size - REGF_BLOCK - off) return NULL;
+    return hive->data + REGF_BLOCK + off;
+}
+
+/* convert a key or value name, ASCII when compressed, to a unicode_str in buffer */
+static int regf_name( const struct regf *hive, unsigned int off, unsigned int len, int ascii,
+                      WCHAR *buffer, struct unicode_str *name )
+{
+    const unsigned char *str = regf_cell( hive, off, len );
+    unsigned int i;
+
+    if (!str) return 0;
+    if (ascii) for (i = 0; i < len; i++) buffer[i] = str[i];
+    else memcpy( buffer, str, len &= ~1 );
+    name->str = buffer;
+    name->len = ascii ? len * sizeof(WCHAR) : len;
+    return 1;
+}
+
+static void load_regf_value( struct key *key, const struct regf *hive, unsigned int off )
+{
+    static WCHAR buffer[MAX_VALUE_LEN];
+    const struct regf_vk *vk = regf_cell( hive, off, sizeof(*vk) );
+    const struct regf_list *db;
+    const unsigned int *segments;
+    const void *data = NULL, *segment;
+    unsigned char *big = NULL;
+    struct unicode_str name;
+    unsigned int i, size, len;
+
+    if (!vk || memcmp( vk->sig, "vk", 2 ) || vk->name_len > MAX_VALUE_LEN ||
+        !regf_name( hive, off + sizeof(*vk), vk->name_len, vk->flags & 1, buffer, &name )) return;
+
+    size = vk->data_size & 0x7fffffff;
+    if (size > hive->size) return;
+    if (vk->data_size & 0x80000000) data = size <= 4 ? &vk->data_off : NULL;  /* small data is inline */
+    else if (size > REGF_DB_SEGMENT && (db = regf_cell( hive, vk->data_off, sizeof(*db) )) &&
+             !memcmp( db->sig, "db", 2 ))
+    {
+        /* big data: a list of segments of REGF_DB_SEGMENT bytes */
+        const unsigned int *list = regf_cell( hive, vk->data_off + sizeof(*db), sizeof(*list) );
+
+        if (!list || !(segments = regf_cell( hive, *list + 4, db->count * sizeof(*segments) )) ||
+            !(data = big = mem_alloc( size ))) return;
+        for (i = 0; i < db->count && i * REGF_DB_SEGMENT < size; i++)
+        {
+            len = min( REGF_DB_SEGMENT, size - i * REGF_DB_SEGMENT );
+            if (!(segment = regf_cell( hive, segments[i] + 4, len ))) break;
+            memcpy( big + i * REGF_DB_SEGMENT, segment, len );
+        }
+        if (i * REGF_DB_SEGMENT < size) data = NULL;
+    }
+    else if (size) data = regf_cell( hive, vk->data_off + 4, size );
+
+    if (data || !size) set_value( key, &name, vk->type, data, size );
+    else fprintf( stderr, "invalid hive value data at %x\n", off );
+    free( big );
+}
+
+static void load_regf_key( struct key *key, struct regf *hive, unsigned int off, int depth );
+
+static void load_regf_subkeys( struct key *key, struct regf *hive, unsigned int off, int depth )
+{
+    WCHAR buffer[MAX_NAME_LEN];
+    const struct regf_list *list = regf_cell( hive, off, sizeof(*list) );
+    const struct regf_nk *nk;
+    const unsigned int *offs;
+    struct unicode_str name;
+    struct key *subkey;
+    unsigned int i, step;
+
+    if (!list || depth > 512) return;
+    step = memcmp( list->sig, "lf", 2 ) && memcmp( list->sig, "lh", 2 ) ? 1 : 2;  /* lf/lh: offset and hash */
+    if (memcmp( list->sig, "li", 2 ) && memcmp( list->sig, "ri", 2 ) && step == 1) return;
+    if (!(offs = regf_cell( hive, off + sizeof(*list), list->count * step * sizeof(*offs) ))) return;
+
+    for (i = 0; i < list->count && hive->budget; i++, hive->budget--)
+    {
+        if (!memcmp( list->sig, "ri", 2 ))  /* list of lists */
+        {
+            load_regf_subkeys( key, hive, offs[i], depth + 1 );
+            continue;
+        }
+        if (!(nk = regf_cell( hive, offs[i * step], sizeof(*nk) )) || memcmp( nk->sig, "nk", 2 ) ||
+            nk->name_len > MAX_NAME_LEN ||
+            !regf_name( hive, offs[i * step] + sizeof(*nk), nk->name_len, nk->flags & 0x20, buffer, &name ))
+            continue;
+        if ((subkey = create_key_object( &key->obj, &name, OBJ_OPENIF, 0, nk->modif, NULL )))
+        {
+            load_regf_key( subkey, hive, offs[i * step], depth + 1 );
+            release_object( subkey );
+        }
+    }
+}
+
+/* load the values and subkeys of the hive key at off into key */
+static void load_regf_key( struct key *key, struct regf *hive, unsigned int off, int depth )
+{
+    const struct regf_nk *nk = regf_cell( hive, off, sizeof(*nk) );
+    const unsigned int *values;
+    unsigned int i;
+
+    if (!nk || memcmp( nk->sig, "nk", 2 )) return;
+    if (nk->values && (values = regf_cell( hive, nk->values_list + 4, nk->values * sizeof(*values) )))
+        for (i = 0; i < nk->values && hive->budget; i++, hive->budget--) load_regf_value( key, hive, values[i] );
+    if (nk->subkeys) load_regf_subkeys( key, hive, nk->subkeys_list, depth );
+    update_key_time( key, nk->modif );
+}
+
+/* load a binary hive file; returns 0 if it isn't one */
+static int load_regf( struct key *key, int fd )
+{
+    struct regf hive;
+    unsigned char *data;
+    struct stat st;
+    char sig[4];
+
+    if (pread( fd, sig, sizeof(sig), 0 ) != sizeof(sig) || memcmp( sig, "regf", 4 )) return 0;
+    if (fstat( fd, &st ) == -1 || st.st_size < REGF_BLOCK || st.st_size > 0x40000000)
+    {
+        set_error( STATUS_REGISTRY_CORRUPT );
+        return 1;
+    }
+    if (!(data = mem_alloc( st.st_size ))) return 1;
+    if (pread( fd, data, st.st_size, 0 ) == st.st_size)
+    {
+        hive.data = data;
+        hive.size = st.st_size;
+        hive.budget = st.st_size / 4;  /* a key or value takes at least a 4-byte list entry */
+        if (debug_level) fprintf( stderr, "loading binary hive, %u bytes\n", (unsigned int)hive.size );
+        load_regf_key( key, &hive, *(const unsigned int *)(data + 0x24), 0 );  /* root key offset */
+    }
+    else file_set_error();
+    free( data );
+    return 1;
+}
+
 /* load a part of the registry from a file */
 static void load_registry( struct key *key, obj_handle_t handle )
 {
@@ -1794,7 +1976,8 @@ static void load_registry( struct key *key, obj_handle_t handle )
     if (!(file = get_file_obj( current->process, handle, FILE_READ_DATA ))) return;
     fd = dup( get_file_unix_fd( file ) );
     release_object( file );
-    if (fd != -1)
+    if (fd != -1 && load_regf( key, fd )) close( fd );
+    else if (fd != -1)
     {
         FILE *f = fdopen( fd, "r" );
         if (f)
@@ -1898,6 +2081,8 @@ void init_registry(void)
     static const struct unicode_str HKU_name = { HKU_default, sizeof(HKU_default) };
     static const struct unicode_str perflib_name = { perflib, sizeof(perflib) };
     static const struct unicode_str controlset_name = { controlset, sizeof(controlset) };
+    static const WCHAR app_hives[] = { 'A' };
+    static const struct unicode_str app_hives_name = { app_hives, sizeof(app_hives) };
 
     WCHAR *current_user_path;
     struct unicode_str current_user_str;
@@ -1913,6 +2098,9 @@ void init_registry(void)
     root_key = create_key_object( NULL, &root_name, OBJ_PERMANENT, 0, current_time, NULL );
     assert( root_key );
     release_object( root_key );
+
+    /* private root of application hives */
+    if ((key = create_key_recursive( root_key, &app_hives_name, current_time ))) release_object( key );
 
     /* load system.reg into Registry\Machine */
 
@@ -2317,6 +2505,7 @@ DECL_HANDLER(delete_key_value)
 /* load a registry branch from a file */
 DECL_HANDLER(load_registry)
 {
+    static const WCHAR app_hive_root[] = {'\\','R','E','G','I','S','T','R','Y','\\','A','\\'};
     struct key *key, *parent = NULL;
     struct unicode_str name;
     const struct security_descriptor *sd;
@@ -2324,7 +2513,17 @@ DECL_HANDLER(load_registry)
 
     if (!objattr) return;
 
-    if (!thread_single_check_privilege( current, SeRestorePrivilege ))
+    /* application hives need no privilege, but can only be loaded in their private root */
+    if (req->flags & REG_APP_HIVE)
+    {
+        if (objattr->rootdir || name.len <= sizeof(app_hive_root) ||
+            memicmp_strW( name.str, app_hive_root, sizeof(app_hive_root) ))
+        {
+            set_error( STATUS_INVALID_PARAMETER );
+            return;
+        }
+    }
+    else if (!thread_single_check_privilege( current, SeRestorePrivilege ))
     {
         set_error( STATUS_PRIVILEGE_NOT_HELD );
         return;
