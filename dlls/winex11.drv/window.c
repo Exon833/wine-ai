@@ -1528,7 +1528,7 @@ static void update_net_wm_states( struct x11drv_win_data *data )
 /***********************************************************************
  *     read_net_wm_states
  */
-UINT get_window_net_wm_state( Display *display, Window window )
+UINT get_window_net_wm_state( Display *display, Window window, BOOL *hidden )
 {
     Atom type, *state;
     int format;
@@ -1546,6 +1546,8 @@ UINT get_window_net_wm_state( Display *display, Window window )
             {
                 if (state[i] == x11drv_atom(_NET_WM_STATE_MAXIMIZED_HORZ))
                     maximized_horz = TRUE;
+                if (state[i] == x11drv_atom(_NET_WM_STATE_HIDDEN))
+                    *hidden = TRUE;
                 for (j=0; j < NB_NET_WM_STATES; j++)
                 {
                     if (state[i] == X11DRV_Atoms[net_wm_state_atoms[j] - FIRST_XATOM])
@@ -1716,6 +1718,12 @@ static UINT window_update_client_state( struct x11drv_win_data *data )
     }
     if (!(old_style & WS_MINIMIZE) && (new_style & WS_MINIMIZE))
     {
+        /* EWMH minimized windows are _NET_WM_STATE_HIDDEN, Mutter also uses IconicState while waiting for a frame */
+        if (!data->net_wm_hidden && is_net_supported( x11drv_atom(_NET_WM_STATE_HIDDEN) ))
+        {
+            TRACE( "ignoring iconic win %p/%lx without _NET_WM_STATE_HIDDEN\n", data->hwnd, data->whole_window );
+            return 0;
+        }
         if ((old_style & WS_MINIMIZEBOX) && !(old_style & WS_DISABLED))
         {
             TRACE( "minimizing win %p/%lx\n", data->hwnd, data->whole_window );
@@ -2155,8 +2163,9 @@ static void sync_window_position( struct x11drv_win_data *data, UINT swp_flags, 
     }
 
     set_size_hints( data, style );
-    set_mwm_hints( data, style, ex_style );
+    /* change _NET_WM_STATE first, Mutter restores fullscreen if it is removed while the window waits for a new frame */
     update_net_wm_states( data );
+    set_mwm_hints( data, style, ex_style );
 
     new_rect = data->rects.visible;
 
