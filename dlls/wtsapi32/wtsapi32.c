@@ -645,7 +645,7 @@ BOOL WINAPI WTSQuerySessionInformationW(HANDLE server, DWORD session_id, WTS_INF
  */
 BOOL WINAPI WTSQueryUserToken(ULONG session_id, PHANDLE token)
 {
-    FIXME("%lu %p semi-stub!\n", session_id, token);
+    TRACE("%lu %p\n", session_id, token);
 
     if (!token)
     {
@@ -653,9 +653,19 @@ BOOL WINAPI WTSQueryUserToken(ULONG session_id, PHANDLE token)
         return FALSE;
     }
 
-    return DuplicateHandle(GetCurrentProcess(), GetCurrentProcessToken(),
-                           GetCurrentProcess(), token,
-                           0, FALSE, DUPLICATE_SAME_ACCESS);
+    /* Wine has a single user: hand out a primary copy of our token in the requested
+     * session, so services (session 0) start user programs on the user's desktop. */
+    if (!DuplicateTokenEx(GetCurrentProcessToken(), TOKEN_ALL_ACCESS, NULL, SecurityImpersonation,
+                          TokenPrimary, token))
+        return FALSE;
+    if (!SetTokenInformation(*token, TokenSessionId, &session_id, sizeof(session_id)))
+    {
+        WARN("could not move the token to session %lu, error %lu\n", session_id, GetLastError());
+        CloseHandle(*token);
+        *token = NULL;
+        return FALSE;
+    }
+    return TRUE;
 }
 
 /************************************************************
