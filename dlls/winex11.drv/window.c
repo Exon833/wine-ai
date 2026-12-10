@@ -511,6 +511,10 @@ static unsigned long get_mwm_decorations_for_style( DWORD style, DWORD ex_style 
 static unsigned long get_mwm_decorations( struct x11drv_win_data *data, DWORD style, DWORD ex_style )
 {
     if (EqualRect( &data->rects.window, &data->rects.visible )) return 0;
+    /* maximized window drawing its own caption: no caption strip in its frame, only its client area is shown */
+    if ((style & WS_MAXIMIZE) && EqualRect( &data->rects.client, &data->rects.visible ) &&
+        data->rects.client.top - data->rects.window.top <= data->rects.client.left - data->rects.window.left)
+        return 0;
     return get_mwm_decorations_for_style( style, ex_style );
 }
 
