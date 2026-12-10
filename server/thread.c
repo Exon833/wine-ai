@@ -234,11 +234,19 @@ static const struct fd_ops thread_fd_ops =
 static struct list thread_list = LIST_INIT(thread_list);
 
 #if defined(__linux__) && defined(RLIMIT_NICE)
-static int nice_limit;
+static int nice_limit, rtprio_limit;
 
 void init_threading(void)
 {
     struct rlimit rlimit;
+
+    if (!getrlimit( RLIMIT_RTPRIO, &rlimit ))
+    {
+        rlimit.rlim_cur = rlimit.rlim_max;
+        setrlimit( RLIMIT_RTPRIO, &rlimit );
+        rtprio_limit = min( rlimit.rlim_max, 99 );
+        if (rtprio_limit && debug_level) fprintf( stderr, "wine: Using SCHED_FIFO for time-critical threads, up to priority %d\n", rtprio_limit );
+    }
 
     /* if wineserver has cap_sys_nice we are unlimited, but leave -20 to the user */
     if (!setpriority( PRIO_PROCESS, getpid(), -20 )) nice_limit = -19;
@@ -259,10 +267,31 @@ static void apply_thread_priority( struct thread *thread )
 {
     int min = -nice_limit, max = nice_limit, range = max - min, niceness;
     int effective_priority = get_effective_thread_priority( thread );
+    int policy = sched_getscheduler( thread->unix_tid ) & ~SCHED_RESET_ON_FORK;
+    struct sched_param param;
+
+    /* leave real-time threads alone that someone else set, e.g. audio callback threads in unix libraries */
+    if (policy != SCHED_OTHER && (sched_getparam( thread->unix_tid, &param ) || param.sched_priority != thread->rt_priority))
+        return;
+    /* NT 15 (time critical) to 31 map to SCHED_FIFO 1 to 17: above every normal task, below audio servers and IRQ threads */
+    param.sched_priority = min( effective_priority - LOW_REALTIME_PRIORITY + 2, rtprio_limit );
+    if (param.sched_priority > 0)
+    {
+        if (!sched_setscheduler( thread->unix_tid, SCHED_FIFO | SCHED_RESET_ON_FORK, &param ))
+        {
+            thread->rt_priority = param.sched_priority;
+            return;
+        }
+    }
+    else if (thread->rt_priority)
+    {
+        param.sched_priority = 0;
+        sched_setscheduler( thread->unix_tid, SCHED_OTHER, &param );
+        thread->rt_priority = 0;
+    }
 
     if (nice_limit >= 0) return;
 
-    /* FIXME: handle realtime priorities using SCHED_RR if possible */
     if (effective_priority >= LOW_REALTIME_PRIORITY) effective_priority = LOW_REALTIME_PRIORITY - 1;
     /* map an NT application band [1,15] priority to [-nice_limit, nice_limit] */
     niceness = (min + (effective_priority - 1) * range / 14);
@@ -421,6 +450,7 @@ static inline void init_thread_structure( struct thread *thread )
     thread->priority        = 0;
     thread->base_priority   = 0;
     thread->disable_boost   = 0;
+    thread->rt_priority     = 0;
     thread->suspend         = 0;
     thread->dbg_hidden      = 0;
     thread->bypass_proc_suspend = 0;

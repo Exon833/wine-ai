@@ -87,6 +87,7 @@ struct thread
     int                    priority;      /* current thread priority */
     int                    base_priority; /* base priority level (relative to process base priority class) */
     int                    disable_boost; /* disable thread priority boost */
+    int                    rt_priority;   /* SCHED_FIFO priority set by the server, 0 if none */
     int                    suspend;       /* suspend count */
     int                    dbg_hidden;    /* hidden from debugger */
     int                    bypass_proc_suspend; /* will still run if the process is suspended */
