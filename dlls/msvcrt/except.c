@@ -1121,6 +1121,9 @@ EXCEPTION_DISPOSITION WINAPI __C_specific_handler( EXCEPTION_RECORD *rec, void *
         {
             if (pc < base + table->ScopeRecord[i].BeginAddress) continue;
             if (pc >= base + table->ScopeRecord[i].EndAddress) continue;
+            /* the __except block we unwind to may lie outside the scopes that enclose it */
+            if (rec->ExceptionFlags & EXCEPTION_TARGET_UNWIND &&
+                dispatch->TargetPc == base + table->ScopeRecord[i].JumpTarget) break;
             if (table->ScopeRecord[i].JumpTarget) continue;
 
             if (rec->ExceptionFlags & EXCEPTION_TARGET_UNWIND &&
@@ -1199,6 +1202,9 @@ EXCEPTION_DISPOSITION WINAPI __C_specific_handler( EXCEPTION_RECORD *rec, void *
         {
             if (pc < base + table->ScopeRecord[i].BeginAddress) continue;
             if (pc >= base + table->ScopeRecord[i].EndAddress) continue;
+            /* the __except block we unwind to may lie outside the scopes that enclose it */
+            if (rec->ExceptionFlags & EXCEPTION_TARGET_UNWIND &&
+                dispatch->TargetPc == base + table->ScopeRecord[i].JumpTarget) break;
             if (table->ScopeRecord[i].JumpTarget) continue;
 
             if (rec->ExceptionFlags & EXCEPTION_TARGET_UNWIND &&
@@ -1276,6 +1282,9 @@ EXCEPTION_DISPOSITION WINAPI __C_specific_handler( EXCEPTION_RECORD *rec, void *
         {
             if (pc < base + table->ScopeRecord[i].BeginAddress) continue;
             if (pc >= base + table->ScopeRecord[i].EndAddress) continue;
+            /* the __except block we unwind to may lie outside the scopes that enclose it */
+            if (rec->ExceptionFlags & EXCEPTION_TARGET_UNWIND &&
+                dispatch->TargetIp == base + table->ScopeRecord[i].JumpTarget) break;
             if (table->ScopeRecord[i].JumpTarget) continue;
 
             if (rec->ExceptionFlags & EXCEPTION_TARGET_UNWIND &&

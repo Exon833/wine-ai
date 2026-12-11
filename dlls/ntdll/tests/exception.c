@@ -12353,6 +12353,35 @@ static void test_context_exception_request(void)
     CloseHandle( p.event );
 }
 
+static void test_nested_finally_target_unwind(void)
+{
+#if defined(USE_COMPILER_EXCEPTIONS) && !defined(__i386__)
+    volatile int finally_count = 0, except_count = 0;
+
+    __try
+    {
+        __try
+        {
+            RaiseException( 0xdeadbeef, 0, 0, NULL );
+        }
+        __except( EXCEPTION_EXECUTE_HANDLER )
+        {
+            /* unwinding to this block must not run the enclosing __finally */
+            ok( !finally_count, "__finally ran before the __except block\n" );
+            except_count++;
+        }
+    }
+    __finally
+    {
+        finally_count++;
+    }
+    ok( except_count == 1, "got except_count %d\n", except_count );
+    ok( finally_count == 1, "got finally_count %d\n", finally_count );
+#else
+    skip( "compiler SEH not available\n" );
+#endif
+}
+
 START_TEST(exception)
 {
     HMODULE hkernel32 = GetModuleHandleA("kernel32.dll");
@@ -12656,5 +12685,6 @@ START_TEST(exception)
     test_unload_trace();
     test_backtrace();
     test_context_exception_request();
+    test_nested_finally_target_unwind();
     VirtualFree(code_mem, 0, MEM_RELEASE);
 }
