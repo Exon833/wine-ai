@@ -697,3 +697,15 @@ HRESULT WINAPI CreateAppContainerProfile(PCWSTR container_name, PCWSTR display_n
 
     return E_NOTIMPL;
 }
+
+/***********************************************************************
+ *              DeleteAppContainerProfile (USERENV.@)
+ */
+HRESULT WINAPI DeleteAppContainerProfile(PCWSTR container_name)
+{
+    FIXME("(%s): stub\n", debugstr_w(container_name));
+
+    if (!container_name || wcslen(container_name) > 64) return E_INVALIDARG;
+    /* App containers are never created, and deleting a missing profile succeeds. */
+    return S_OK;
+}

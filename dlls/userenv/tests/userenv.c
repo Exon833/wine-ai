@@ -457,6 +457,18 @@ static void test_get_user_profile_dir(void)
     CloseHandle( token );
 }
 
+static void test_delete_app_container_profile(void)
+{
+    HRESULT hr;
+
+    hr = DeleteAppContainerProfile(NULL);
+    ok(hr == E_INVALIDARG, "got %#lx\n", hr);
+
+    /* deleting a profile that does not exist succeeds */
+    hr = DeleteAppContainerProfile(L"WineTest.NoSuchContainer");
+    ok(hr == S_OK, "got %#lx\n", hr);
+}
+
 START_TEST(userenv)
 {
     pIsWow64Process = (void*)GetProcAddress(GetModuleHandleA("kernel32.dll"), "IsWow64Process");
@@ -464,4 +476,5 @@ START_TEST(userenv)
     test_create_env();
     test_get_profiles_dir();
     test_get_user_profile_dir();
+    test_delete_app_container_profile();
 }

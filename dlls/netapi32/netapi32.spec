@@ -1,3 +1,5 @@
+@ stdcall DavFlushFile(ptr)
+@ stdcall DavGetExtendedError(ptr ptr ptr ptr)
 @ stdcall DavGetHTTPFromUNCPath(wstr ptr ptr)
 @ stdcall DavGetUNCFromHTTPPath(wstr ptr ptr)
 @ stub DsAddressToSiteNames

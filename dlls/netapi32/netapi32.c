@@ -2795,6 +2795,32 @@ DWORD WINAPI DavGetUNCFromHTTPPath(const WCHAR *http_path, WCHAR *buf, DWORD *bu
 }
 
 /************************************************************
+ *                DavFlushFile (NETAPI32.@)
+ */
+DWORD WINAPI DavFlushFile(HANDLE file)
+{
+    FIXME("(%p): no WebDAV redirector\n", file);
+    return ERROR_NOT_SUPPORTED;
+}
+
+/************************************************************
+ *                DavGetExtendedError (NETAPI32.@)
+ */
+DWORD WINAPI DavGetExtendedError(HANDLE file, DWORD *error, WCHAR *error_string, DWORD *size)
+{
+    FIXME("(%p, %p, %p, %p): no WebDAV redirector\n", file, error, error_string, size);
+
+    if (!error || !error_string || !size) return ERROR_INVALID_PARAMETER;
+    if (*size < 1024)
+    {
+        *size = 1024;
+        return ERROR_INSUFFICIENT_BUFFER;
+    }
+    /* No WebDAV operation can have failed on this handle. */
+    return ERROR_INVALID_PARAMETER;
+}
+
+/************************************************************
  *  DsEnumerateDomainTrustsA (NETAPI32.@)
  */
 DWORD WINAPI DsEnumerateDomainTrustsA(LPSTR server, ULONG flags, PDS_DOMAIN_TRUSTSA* domains, PULONG count)
