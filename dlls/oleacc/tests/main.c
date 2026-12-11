@@ -1648,6 +1648,40 @@ static void test_CreateStdAccessibleObject_classes(void)
     }
 }
 
+static void test_CreateStdAccessibleProxy(void)
+{
+    IAccessible *acc;
+    VARIANT vid, role;
+    HRESULT hr;
+    HWND hwnd;
+
+    /* A window of a custom class gets the accessible object of the class it names. */
+    hwnd = CreateWindowA("oleacc_test", "test", WS_OVERLAPPEDWINDOW, 0, 0, 0, 0, NULL, NULL, NULL, NULL);
+    ok(hwnd != NULL, "CreateWindow failed\n");
+    V_VT(&vid) = VT_I4;
+    V_I4(&vid) = CHILDID_SELF;
+
+    hr = CreateStdAccessibleProxyW(hwnd, WC_EDITW, OBJID_CLIENT, &IID_IAccessible, (void**)&acc);
+    ok(hr == S_OK, "CreateStdAccessibleProxyW failed %lx\n", hr);
+    hr = IAccessible_get_accRole(acc, vid, &role);
+    ok(hr == S_OK, "got %lx\n", hr);
+    ok(V_VT(&role) == VT_I4 && V_I4(&role) == ROLE_SYSTEM_TEXT, "role = %ld\n", V_I4(&role));
+    IAccessible_Release(acc);
+
+    hr = CreateStdAccessibleProxyA(hwnd, "Edit", OBJID_CLIENT, &IID_IAccessible, (void**)&acc);
+    ok(hr == S_OK, "CreateStdAccessibleProxyA failed %lx\n", hr);
+    hr = IAccessible_get_accRole(acc, vid, &role);
+    ok(hr == S_OK, "got %lx\n", hr);
+    ok(V_VT(&role) == VT_I4 && V_I4(&role) == ROLE_SYSTEM_TEXT, "role = %ld\n", V_I4(&role));
+    IAccessible_Release(acc);
+
+    hr = CreateStdAccessibleProxyW(hwnd, WC_EDITW, OBJID_WINDOW, &IID_IAccessible, (void**)&acc);
+    ok(hr == S_OK, "CreateStdAccessibleProxyW failed %lx\n", hr);
+    IAccessible_Release(acc);
+
+    DestroyWindow(hwnd);
+}
+
 typedef struct
 {
     const WCHAR *name;
@@ -2059,6 +2093,7 @@ START_TEST(main)
     test_AccessibleObjectFromEvent();
     test_AccessibleObjectFromPoint();
     test_CreateStdAccessibleObject_classes();
+    test_CreateStdAccessibleProxy();
     test_default_edit_accessible_object();
     test_WindowFromAccessibleObject();
 

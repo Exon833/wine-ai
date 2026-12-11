@@ -900,7 +900,7 @@ static const struct win_class_data classes[] = {
     {NULL}
 };
 
-HRESULT create_client_object(HWND hwnd, const IID *iid, void **obj)
+HRESULT create_client_object(HWND hwnd, const WCHAR *class_name, const IID *iid, void **obj)
 {
     const struct win_class_data *data;
     Client *client;
@@ -913,7 +913,7 @@ HRESULT create_client_object(HWND hwnd, const IID *iid, void **obj)
     if(!client)
         return E_OUTOFMEMORY;
 
-    data = find_class_data(hwnd, classes);
+    data = find_class_data(hwnd, class_name, classes);
 
     client->IAccessible_iface.lpVtbl = &ClientVtbl;
     client->IOleWindow_iface.lpVtbl = &ClientOleWindowVtbl;

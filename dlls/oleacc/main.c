@@ -51,13 +51,17 @@ int convert_child_id(VARIANT *v)
     }
 }
 
-const struct win_class_data* find_class_data(HWND hwnd, const struct win_class_data *classes)
+/* class_name overrides the window's own class (CreateStdAccessibleProxy), NULL looks it up. */
+const struct win_class_data* find_class_data(HWND hwnd, const WCHAR *class_name, const struct win_class_data *classes)
 {
-    WCHAR class_name[64];
+    WCHAR window_class_name[64];
     int i, idx;
 
-    if(!RealGetWindowClassW(hwnd, class_name, ARRAY_SIZE(class_name)))
-        return NULL;
+    if(!class_name) {
+        if(!RealGetWindowClassW(hwnd, window_class_name, ARRAY_SIZE(window_class_name)))
+            return NULL;
+        class_name = window_class_name;
+    }
     TRACE("got window class: %s\n", debugstr_w(class_name));
 
     for(i=0; classes[i].name; i++) {
@@ -84,21 +88,40 @@ const struct win_class_data* find_class_data(HWND hwnd, const struct win_class_d
     return NULL;
 }
 
-HRESULT WINAPI CreateStdAccessibleObject( HWND hwnd, LONG idObject,
+HRESULT WINAPI CreateStdAccessibleProxyW( HWND hwnd, LPCWSTR class_name, LONG idObject,
         REFIID riidInterface, void** ppvObject )
 {
-    TRACE("%p %ld %s %p\n", hwnd, idObject,
+    TRACE("%p %s %ld %s %p\n", hwnd, debugstr_w(class_name), idObject,
           debugstr_guid( riidInterface ), ppvObject );
 
     switch(idObject) {
     case OBJID_CLIENT:
-        return create_client_object(hwnd, riidInterface, ppvObject);
+        return create_client_object(hwnd, class_name, riidInterface, ppvObject);
     case OBJID_WINDOW:
-        return create_window_object(hwnd, riidInterface, ppvObject);
+        return create_window_object(hwnd, class_name, riidInterface, ppvObject);
     default:
         FIXME("unhandled object id: %ld\n", idObject);
         return E_NOTIMPL;
     }
+}
+
+HRESULT WINAPI CreateStdAccessibleProxyA( HWND hwnd, LPCSTR class_name, LONG idObject,
+        REFIID riidInterface, void** ppvObject )
+{
+    WCHAR class_nameW[64];
+
+    TRACE("%p %s %ld %s %p\n", hwnd, debugstr_a(class_name), idObject,
+          debugstr_guid( riidInterface ), ppvObject );
+
+    if(class_name && !MultiByteToWideChar(CP_ACP, 0, class_name, -1, class_nameW, ARRAY_SIZE(class_nameW)))
+        return E_INVALIDARG;
+    return CreateStdAccessibleProxyW(hwnd, class_name ? class_nameW : NULL, idObject, riidInterface, ppvObject);
+}
+
+HRESULT WINAPI CreateStdAccessibleObject( HWND hwnd, LONG idObject,
+        REFIID riidInterface, void** ppvObject )
+{
+    return CreateStdAccessibleProxyW(hwnd, NULL, idObject, riidInterface, ppvObject);
 }
 
 HRESULT WINAPI ObjectFromLresult( LRESULT result, REFIID riid, WPARAM wParam, void **ppObject )

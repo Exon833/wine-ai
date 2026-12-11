@@ -496,7 +496,7 @@ static const struct win_class_data classes[] = {
     {NULL}
 };
 
-HRESULT create_window_object(HWND hwnd, const IID *iid, void **obj)
+HRESULT create_window_object(HWND hwnd, const WCHAR *class_name, const IID *iid, void **obj)
 {
     Window *window;
     HRESULT hres;
@@ -508,7 +508,7 @@ HRESULT create_window_object(HWND hwnd, const IID *iid, void **obj)
     if(!window)
         return E_OUTOFMEMORY;
 
-    find_class_data(hwnd, classes);
+    find_class_data(hwnd, class_name, classes);
 
     window->IAccessible_iface.lpVtbl = &WindowVtbl;
     window->IOleWindow_iface.lpVtbl = &WindowOleWindowVtbl;
