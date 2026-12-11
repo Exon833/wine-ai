@@ -26,6 +26,7 @@ struct package_manager
 {
     IPackageManager IPackageManager_iface;
     IPackageManager2 IPackageManager2_iface;
+    IPackageManager6 IPackageManager6_iface;
     LONG ref;
 };
 
@@ -53,6 +54,13 @@ static HRESULT WINAPI package_manager_QueryInterface( IPackageManager *iface, RE
     if (IsEqualGUID( iid, &IID_IPackageManager2 ))
     {
         *out = &impl->IPackageManager2_iface;
+        IInspectable_AddRef( *out );
+        return S_OK;
+    }
+
+    if (IsEqualGUID( iid, &IID_IPackageManager6 ))
+    {
+        *out = &impl->IPackageManager6_iface;
         IInspectable_AddRef( *out );
         return S_OK;
     }
@@ -327,6 +335,71 @@ static const struct IPackageManager2Vtbl package_manager2_vtbl =
     package_manager2_StageUserDataAsync,
 };
 
+DEFINE_IINSPECTABLE( package_manager6, IPackageManager6, struct package_manager, IPackageManager_iface );
+
+static HRESULT WINAPI package_manager6_ProvisionPackageForAllUsersAsync( IPackageManager6 *iface, HSTRING family_name,
+    IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress **operation )
+{
+    FIXME( "iface %p, family_name %s, operation %p stub!\n", iface, debugstr_hstring(family_name), operation );
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI package_manager6_AddPackageByAppInstallerFileAsync( IPackageManager6 *iface, IUriRuntimeClass *uri,
+    AddPackageByAppInstallerOptions options, IInspectable *volume, IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress **operation )
+{
+    FIXME( "iface %p, uri %p, options %#x, volume %p, operation %p stub!\n", iface, uri, options, volume, operation );
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI package_manager6_RequestAddPackageByAppInstallerFileAsync( IPackageManager6 *iface, IUriRuntimeClass *uri,
+    AddPackageByAppInstallerOptions options, IInspectable *volume, IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress **operation )
+{
+    FIXME( "iface %p, uri %p, options %#x, volume %p, operation %p stub!\n", iface, uri, options, volume, operation );
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI package_manager6_AddPackageToVolumeAndRelatedSetAsync( IPackageManager6 *iface, IUriRuntimeClass *uri,
+    IIterable_Uri *dependencies, DeploymentOptions options, IInspectable *volume, IIterable_HSTRING *optional_family_names,
+    IIterable_Uri *package_uris, IIterable_Uri *related_package_uris, IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress **operation )
+{
+    FIXME( "iface %p, uri %p, options %#x, volume %p, operation %p stub!\n", iface, uri, options, volume, operation );
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI package_manager6_StagePackageToVolumeAndRelatedSetAsync( IPackageManager6 *iface, IUriRuntimeClass *uri,
+    IIterable_Uri *dependencies, DeploymentOptions options, IInspectable *volume, IIterable_HSTRING *optional_family_names,
+    IIterable_Uri *package_uris, IIterable_Uri *related_package_uris, IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress **operation )
+{
+    FIXME( "iface %p, uri %p, options %#x, volume %p, operation %p stub!\n", iface, uri, options, volume, operation );
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI package_manager6_RequestAddPackageAsync( IPackageManager6 *iface, IUriRuntimeClass *uri,
+    IIterable_Uri *dependencies, DeploymentOptions options, IInspectable *volume, IIterable_HSTRING *optional_family_names,
+    IIterable_Uri *related_package_uris, IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress **operation )
+{
+    FIXME( "iface %p, uri %p, options %#x, volume %p, operation %p stub!\n", iface, uri, options, volume, operation );
+    return E_NOTIMPL;
+}
+
+static const struct IPackageManager6Vtbl package_manager6_vtbl =
+{
+    package_manager6_QueryInterface,
+    package_manager6_AddRef,
+    package_manager6_Release,
+    /* IInspectable methods */
+    package_manager6_GetIids,
+    package_manager6_GetRuntimeClassName,
+    package_manager6_GetTrustLevel,
+    /* IPackageManager6 methods */
+    package_manager6_ProvisionPackageForAllUsersAsync,
+    package_manager6_AddPackageByAppInstallerFileAsync,
+    package_manager6_RequestAddPackageByAppInstallerFileAsync,
+    package_manager6_AddPackageToVolumeAndRelatedSetAsync,
+    package_manager6_StagePackageToVolumeAndRelatedSetAsync,
+    package_manager6_RequestAddPackageAsync,
+};
+
 struct package_manager_statics
 {
     IActivationFactory IActivationFactory_iface;
@@ -406,6 +479,7 @@ static HRESULT WINAPI factory_ActivateInstance( IActivationFactory *iface, IInsp
 
     impl->IPackageManager_iface.lpVtbl = &package_manager_vtbl;
     impl->IPackageManager2_iface.lpVtbl = &package_manager2_vtbl;
+    impl->IPackageManager6_iface.lpVtbl = &package_manager6_vtbl;
     impl->ref = 1;
 
     *instance = (IInspectable *)&impl->IPackageManager_iface;

@@ -471,6 +471,7 @@ static void test_PackageManager(void)
     check_interface( inspectable, &IID_IUnknown, TRUE, FALSE );
     check_interface( inspectable, &IID_IInspectable, TRUE, FALSE );
     check_interface( inspectable, &IID_IAgileObject, TRUE, FALSE );
+    check_interface( inspectable, &IID_IPackageManager6, TRUE, FALSE );
 
     hr = IInspectable_QueryInterface( inspectable, &IID_IPackageManager, (void **)&manager );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
