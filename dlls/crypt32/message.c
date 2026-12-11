@@ -581,3 +581,23 @@ BOOL WINAPI CryptEncryptMessage(PCRYPT_ENCRYPT_MESSAGE_PARA pEncryptPara,
     if (!ret) *pcbEncryptedBlob = 0;
     return ret;
 }
+
+BOOL WINAPI CryptRetrieveTimeStamp(LPCWSTR url, DWORD flags, DWORD timeout, LPCSTR hash_oid,
+ const CRYPT_TIMESTAMP_PARA *para, const BYTE *data, DWORD size, PCRYPT_TIMESTAMP_CONTEXT *context,
+ PCCERT_CONTEXT *signer, HCERTSTORE *store)
+{
+    FIXME("(%s, %#lx, %lu, %s, %p, %p, %lu, %p, %p, %p): stub\n", debugstr_w(url), flags, timeout,
+     debugstr_a(hash_oid), para, data, size, context, signer, store);
+    SetLastError(ERROR_NOT_SUPPORTED);
+    return FALSE;
+}
+
+BOOL WINAPI CryptVerifyTimeStampSignature(const BYTE *content, DWORD content_size, const BYTE *data,
+ DWORD data_size, HCERTSTORE additional_store, PCRYPT_TIMESTAMP_CONTEXT *context, PCCERT_CONTEXT *signer,
+ HCERTSTORE *store)
+{
+    FIXME("(%p, %lu, %p, %lu, %p, %p, %p, %p): stub\n", content, content_size, data, data_size,
+     additional_store, context, signer, store);
+    SetLastError(ERROR_NOT_SUPPORTED);
+    return FALSE;
+}

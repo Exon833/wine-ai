@@ -428,6 +428,15 @@ typedef struct tagCRYPTUI_VIEWSIGNERINFO_STRUCTW
 BOOL WINAPI CryptUIDlgViewSignerInfoA(CRYPTUI_VIEWSIGNERINFO_STRUCTA *pcvsi);
 BOOL WINAPI CryptUIDlgViewSignerInfoW(CRYPTUI_VIEWSIGNERINFO_STRUCTW *pcvsi);
 
+typedef struct
+{
+    HCERTSTORE            hStore;
+    PCCERT_CHAIN_CONTEXT *prgpChain;
+    DWORD                 cChain;
+} CERT_SELECTUI_INPUT, *PCERT_SELECTUI_INPUT;
+
+HRESULT WINAPI CertSelectionGetSerializedBlob(PCERT_SELECTUI_INPUT pcsi, void **ppOutBuffer, ULONG *pulOutBufferSize);
+
 #pragma pack(pop)
 
 #ifdef __cplusplus

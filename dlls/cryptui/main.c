@@ -7473,3 +7473,12 @@ BOOL WINAPI CryptUIWizDigitalSign(DWORD flags, HWND parent, LPCWSTR title, PCCRY
     FIXME("%ld %p %s %p %p: stub\n", flags, parent, debugstr_w(title), info, context);
     return FALSE;
 }
+
+HRESULT WINAPI CertSelectionGetSerializedBlob(CERT_SELECTUI_INPUT *input, void **buffer, ULONG *size)
+{
+    FIXME("%p %p %p: stub\n", input, buffer, size);
+
+    if (!input || !buffer || !size || (input->hStore && input->prgpChain))
+        return E_INVALIDARG;
+    return E_NOTIMPL;
+}

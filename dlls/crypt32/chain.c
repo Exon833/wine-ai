@@ -162,37 +162,30 @@ HCERTCHAINENGINE CRYPT_CreateChainEngine(HCERTSTORE root, DWORD system_store, co
 
 static CertificateChainEngine *default_cu_engine, *default_lm_engine;
 
-static CertificateChainEngine *get_chain_engine(HCERTCHAINENGINE handle, BOOL allow_default)
+/* Build a default engine once under a lock: building a spare one in a racing thread and freeing it
+ * again closes freshly opened registry stores, and a failed build must not be dereferenced. */
+static CertificateChainEngine *get_default_chain_engine(CertificateChainEngine **engine, DWORD system_store)
 {
+    static SRWLOCK default_engine_lock = SRWLOCK_INIT;
     const CERT_CHAIN_ENGINE_CONFIG config = { sizeof(config) };
 
-    if(handle == HCCE_CURRENT_USER) {
-        if(!allow_default)
-            return NULL;
+    AcquireSRWLockExclusive(&default_engine_lock);
+    if(!*engine)
+        *engine = CRYPT_CreateChainEngine(NULL, system_store, &config);
+    ReleaseSRWLockExclusive(&default_engine_lock);
+    if(!*engine)
+        return NULL;
+    CertControlStore((*engine)->hWorld, 0, CERT_STORE_CTRL_RESYNC, NULL);
+    return *engine;
+}
 
-        if(!default_cu_engine) {
-            handle = CRYPT_CreateChainEngine(NULL, CERT_SYSTEM_STORE_CURRENT_USER, &config);
-            InterlockedCompareExchangePointer((void**)&default_cu_engine, handle, NULL);
-            if(default_cu_engine != handle)
-                CertFreeCertificateChainEngine(handle);
-        }
-        CertControlStore(default_cu_engine->hWorld, 0, CERT_STORE_CTRL_RESYNC, NULL);
-        return default_cu_engine;
-    }
+static CertificateChainEngine *get_chain_engine(HCERTCHAINENGINE handle, BOOL allow_default)
+{
+    if(handle == HCCE_CURRENT_USER)
+        return allow_default ? get_default_chain_engine(&default_cu_engine, CERT_SYSTEM_STORE_CURRENT_USER) : NULL;
 
-    if(handle == HCCE_LOCAL_MACHINE) {
-        if(!allow_default)
-            return NULL;
-
-        if(!default_lm_engine) {
-            handle = CRYPT_CreateChainEngine(NULL, CERT_SYSTEM_STORE_LOCAL_MACHINE, &config);
-            InterlockedCompareExchangePointer((void**)&default_lm_engine, handle, NULL);
-            if(default_lm_engine != handle)
-                CertFreeCertificateChainEngine(handle);
-        }
-        CertControlStore(default_lm_engine->hWorld, 0, CERT_STORE_CTRL_RESYNC, NULL);
-        return default_lm_engine;
-    }
+    if(handle == HCCE_LOCAL_MACHINE)
+        return allow_default ? get_default_chain_engine(&default_lm_engine, CERT_SYSTEM_STORE_LOCAL_MACHINE) : NULL;
 
     return (CertificateChainEngine*)handle;
 }
@@ -2962,6 +2955,120 @@ VOID WINAPI CertFreeCertificateChain(PCCERT_CHAIN_CONTEXT pChainContext)
         if (InterlockedDecrement(&chain->ref) == 0)
             CRYPT_FreeChainContext(chain);
     }
+}
+
+/* The CertSelectCertificateChains flags that are decided by the certificate alone. */
+static BOOL cert_matches_select_flags(PCCERT_CONTEXT cert, DWORD flags)
+{
+    CRYPT_KEY_PROV_INFO *prov_info;
+    DWORD size = 0;
+    BOOL ret;
+
+    if (!(flags & CERT_SELECT_ALLOW_EXPIRED) && CertVerifyTimeValidity(NULL, cert->pCertInfo) > 0)
+        return FALSE;
+    /* Wine has no hardware key storage providers. */
+    if (flags & CERT_SELECT_HARDWARE_ONLY)
+        return FALSE;
+    if (!(flags & (CERT_SELECT_HAS_PRIVATE_KEY | CERT_SELECT_HAS_KEY_FOR_SIGNATURE | CERT_SELECT_HAS_KEY_FOR_KEY_EXCHANGE)))
+        return TRUE;
+    if (!CertGetCertificateContextProperty(cert, CERT_KEY_PROV_INFO_PROP_ID, NULL, &size)
+     || !(prov_info = CryptMemAlloc(size)))
+        return FALSE;
+    /* shortcut: CNG keys (dwKeySpec -1) are not checked for their usage, they never match a key spec flag. */
+    ret = CertGetCertificateContextProperty(cert, CERT_KEY_PROV_INFO_PROP_ID, prov_info, &size)
+     && (!(flags & CERT_SELECT_HAS_KEY_FOR_SIGNATURE) || prov_info->dwKeySpec == AT_SIGNATURE)
+     && (!(flags & CERT_SELECT_HAS_KEY_FOR_KEY_EXCHANGE) || prov_info->dwKeySpec == AT_KEYEXCHANGE);
+    CryptMemFree(prov_info);
+    return ret;
+}
+
+/* A certificate matches a criterion when it matches any of its values. */
+static BOOL cert_matches_select_criterion(PCCERT_CONTEXT cert, const CERT_SELECT_CRITERIA *criterion)
+{
+    CERT_ENHKEY_USAGE *usage;
+    DWORD size = 0, i, j;
+    BOOL ret = FALSE;
+
+    if (criterion->dwType != CERT_SELECT_BY_ENHKEY_USAGE)
+    {
+        FIXME("unsupported selection criterion %lu, selecting nothing\n", criterion->dwType);
+        return FALSE;
+    }
+    if (!CertGetEnhancedKeyUsage(cert, 0, NULL, &size) || !(usage = CryptMemAlloc(size)))
+        return FALSE;
+    if (CertGetEnhancedKeyUsage(cert, 0, usage, &size))
+    {
+        /* A certificate without enhanced key usage is good for any usage. */
+        ret = !usage->cUsageIdentifier;
+        for (i = 0; !ret && i < criterion->cPara; i++)
+            for (j = 0; !ret && j < usage->cUsageIdentifier; j++)
+                ret = !strcmp(criterion->ppPara[i], usage->rgpszUsageIdentifier[j]);
+    }
+    CryptMemFree(usage);
+    return ret;
+}
+
+BOOL WINAPI CertSelectCertificateChains(LPCGUID context, DWORD flags, PCCERT_SELECT_CHAIN_PARA select_para,
+ DWORD criteria_count, PCCERT_SELECT_CRITERIA criteria, HCERTSTORE store, DWORD *count,
+ PCCERT_CHAIN_CONTEXT **chains)
+{
+    static const DWORD untrusted_errors = CERT_TRUST_IS_UNTRUSTED_ROOT | CERT_TRUST_IS_PARTIAL_CHAIN
+     | CERT_TRUST_IS_NOT_TIME_VALID | CERT_TRUST_INVALID_POLICY_CONSTRAINTS
+     | CERT_TRUST_INVALID_BASIC_CONSTRAINTS | CERT_TRUST_INVALID_NAME_CONSTRAINTS;
+    const CERT_SELECT_CHAIN_PARA default_select_para = { 0 };
+    CERT_CHAIN_PARA default_chain_para = { sizeof(default_chain_para) };
+    PCCERT_CHAIN_CONTEXT chain, *list = NULL, *new_list;
+    PCCERT_CONTEXT cert = NULL;
+    DWORD i, found = 0;
+
+    TRACE("(%s, %#lx, %p, %lu, %p, %p, %p, %p)\n", debugstr_guid(context), flags, select_para,
+     criteria_count, criteria, store, count, chains);
+
+    if (!store || !count || !chains || (criteria_count && !criteria))
+    {
+        SetLastError(E_INVALIDARG);
+        return FALSE;
+    }
+    if (!select_para)
+        select_para = &default_select_para;
+
+    /* shortcut: chains come in store order, not by the documented quality order; ALLOW_DUPLICATES is
+     * implied. Upgrade when a caller relies on the order. */
+    while ((cert = CertEnumCertificatesInStore(store, cert)))
+    {
+        if (!cert_matches_select_flags(cert, flags))
+            continue;
+        for (i = 0; i < criteria_count; i++)
+            if (!cert_matches_select_criterion(cert, &criteria[i]))
+                break;
+        if (i < criteria_count)
+            continue;
+        if (!CertGetCertificateChain(select_para->hChainEngine, cert, select_para->pTime,
+         select_para->hAdditionalStore, select_para->pChainPara ? select_para->pChainPara : &default_chain_para,
+         select_para->dwFlags, NULL, &chain))
+            continue;
+        if (((flags & CERT_SELECT_TRUSTED_ROOT) && (chain->TrustStatus.dwErrorStatus & untrusted_errors))
+         || ((flags & CERT_SELECT_DISALLOW_SELFSIGNED)
+         && (chain->rgpChain[0]->rgpElement[0]->TrustStatus.dwInfoStatus & CERT_TRUST_IS_SELF_SIGNED))
+         || !(new_list = CryptMemRealloc(list, (found + 1) * sizeof(*list))))
+        {
+            CertFreeCertificateChain(chain);
+            continue;
+        }
+        list = new_list;
+        list[found++] = chain;
+    }
+
+    TRACE("selected %lu chains\n", found);
+    *count = found;
+    *chains = list;
+    return TRUE;
+}
+
+void WINAPI CertFreeCertificateChainList(PCCERT_CHAIN_CONTEXT *chains)
+{
+    TRACE("(%p)\n", chains);
+    CryptMemFree(chains);
 }
 
 PCCERT_CHAIN_CONTEXT WINAPI CertFindChainInStore(HCERTSTORE store,

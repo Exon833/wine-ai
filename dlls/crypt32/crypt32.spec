@@ -52,6 +52,7 @@
 @ stdcall CertFreeCTLContext(ptr)
 @ stdcall CertFreeCertificateChain(ptr)
 @ stdcall CertFreeCertificateChainEngine(ptr)
+@ stdcall CertFreeCertificateChainList(ptr)
 @ stdcall CertFreeCertificateContext(ptr)
 @ stdcall CertGetCRLContextProperty(ptr long ptr ptr)
 @ stdcall CertGetCRLFromStore(ptr ptr ptr ptr)
@@ -82,6 +83,7 @@
 @ stdcall CertRemoveEnhancedKeyUsageIdentifier(ptr str)
 @ stdcall CertRemoveStoreFromCollection(ptr ptr)
 @ stdcall CertSaveStore(ptr long long long ptr long)
+@ stdcall CertSelectCertificateChains(ptr long ptr long ptr ptr ptr ptr)
 @ stdcall CertSerializeCRLStoreElement(ptr long ptr ptr)
 @ stdcall CertSerializeCTLStoreElement(ptr long ptr ptr)
 @ stdcall CertSerializeCertificateStoreElement(ptr long ptr ptr)
@@ -171,6 +173,7 @@
 @ stdcall CryptRegisterDefaultOIDFunction(long str long wstr)
 @ stdcall CryptRegisterOIDFunction(long str str wstr str)
 @ stdcall CryptRegisterOIDInfo(ptr long)
+@ stdcall CryptRetrieveTimeStamp(wstr long long str ptr ptr long ptr ptr ptr)
 @ stdcall CryptSIPAddProvider(ptr)
 @ stdcall CryptSIPCreateIndirectData(ptr ptr ptr)
 @ stdcall CryptSIPGetSignedDataMsg(ptr ptr long ptr ptr)
@@ -206,6 +209,7 @@
 @ stdcall CryptVerifyMessageSignature(ptr long ptr long ptr ptr ptr)
 @ stub CryptVerifyMessageSignatureWithKey
 @ stub CryptVerifySignatureU
+@ stdcall CryptVerifyTimeStampSignature(ptr long ptr long ptr ptr ptr ptr)
 @ stdcall I_CertUpdateStore(ptr ptr long long)
 @ stdcall I_CryptAllocTls()
 @ stdcall I_CryptCreateLruCache(ptr ptr)

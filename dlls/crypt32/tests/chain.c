@@ -5567,6 +5567,56 @@ static void test_chain_engine_cache_update(void)
     CertFreeCertificateContext(cert);
 }
 
+static void test_CertSelectCertificateChains(void)
+{
+    PCCERT_CHAIN_CONTEXT *chains;
+    HCERTSTORE store;
+    DWORD count;
+    BOOL ret;
+
+    store = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, CERT_STORE_CREATE_NEW_FLAG, NULL);
+
+    SetLastError(0xdeadbeef);
+    ret = CertSelectCertificateChains(NULL, 0, NULL, 0, NULL, NULL, &count, &chains);
+    ok(!ret && GetLastError() == E_INVALIDARG, "got %d, error %#lx\n", ret, GetLastError());
+
+    /* no match is not an error */
+    count = 0xdeadbeef;
+    ret = CertSelectCertificateChains(NULL, 0, NULL, 0, NULL, store, &count, &chains);
+    ok(ret, "CertSelectCertificateChains failed, error %#lx\n", GetLastError());
+    ok(!count, "got %lu chains\n", count);
+    CertFreeCertificateChainList(chains);
+
+    /* selfSignedCert has expired long ago and has no private key */
+    CertAddEncodedCertificateToStore(store, X509_ASN_ENCODING, selfSignedCert, sizeof(selfSignedCert),
+     CERT_STORE_ADD_ALWAYS, NULL);
+    ret = CertSelectCertificateChains(NULL, 0, NULL, 0, NULL, store, &count, &chains);
+    ok(ret && !count, "got %d, %lu chains\n", ret, count);
+    CertFreeCertificateChainList(chains);
+
+    ret = CertSelectCertificateChains(NULL, CERT_SELECT_ALLOW_EXPIRED | CERT_SELECT_HAS_PRIVATE_KEY, NULL, 0,
+     NULL, store, &count, &chains);
+    ok(ret && !count, "got %d, %lu chains\n", ret, count);
+    CertFreeCertificateChainList(chains);
+
+    ret = CertSelectCertificateChains(NULL, CERT_SELECT_ALLOW_EXPIRED | CERT_SELECT_DISALLOW_SELFSIGNED, NULL, 0,
+     NULL, store, &count, &chains);
+    ok(ret && !count, "got %d, %lu chains\n", ret, count);
+    CertFreeCertificateChainList(chains);
+
+    ret = CertSelectCertificateChains(NULL, CERT_SELECT_ALLOW_EXPIRED, NULL, 0, NULL, store, &count, &chains);
+    ok(ret && count == 1, "got %d, %lu chains\n", ret, count);
+    if (ret && count == 1)
+    {
+        ok(chains[0]->rgpChain[0]->rgpElement[0]->pCertContext->cbCertEncoded == sizeof(selfSignedCert),
+         "unexpected certificate\n");
+        CertFreeCertificateChain(chains[0]);
+        CertFreeCertificateChainList(chains);
+    }
+
+    CertCloseStore(store, 0);
+}
+
 START_TEST(chain)
 {
     testCreateCertChainEngine();
@@ -5574,6 +5624,7 @@ START_TEST(chain)
     testGetCertChain();
     test_CERT_CHAIN_PARA_cbSize();
     test_VerifyCertChainPolicy_flags();
+    test_CertSelectCertificateChains();
     if (winetest_interactive)
     {
         /* This test will pop up user confirmation dialogs on Windows. */

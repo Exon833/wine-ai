@@ -3477,6 +3477,86 @@ typedef HANDLE HCERTCHAINENGINE;
 #define HCCE_CURRENT_USER  ((HCERTCHAINENGINE)NULL)
 #define HCCE_LOCAL_MACHINE ((HCERTCHAINENGINE)1)
 
+typedef struct _CERT_SELECT_CHAIN_PARA {
+    HCERTCHAINENGINE hChainEngine;
+    PFILETIME        pTime;
+    HCERTSTORE       hAdditionalStore;
+    PCERT_CHAIN_PARA pChainPara;
+    DWORD            dwFlags;
+} CERT_SELECT_CHAIN_PARA, *PCERT_SELECT_CHAIN_PARA;
+typedef const CERT_SELECT_CHAIN_PARA *PCCERT_SELECT_CHAIN_PARA;
+
+typedef struct _CERT_SELECT_CRITERIA {
+    DWORD   dwType;
+    DWORD   cPara;
+    void  **ppPara;
+} CERT_SELECT_CRITERIA, *PCERT_SELECT_CRITERIA;
+typedef const CERT_SELECT_CRITERIA *PCCERT_SELECT_CRITERIA;
+
+/* CertSelectCertificateChains flags */
+#define CERT_SELECT_ALLOW_EXPIRED             0x00000001
+#define CERT_SELECT_TRUSTED_ROOT              0x00000002
+#define CERT_SELECT_DISALLOW_SELFSIGNED       0x00000004
+#define CERT_SELECT_HAS_PRIVATE_KEY           0x00000008
+#define CERT_SELECT_HAS_KEY_FOR_SIGNATURE     0x00000010
+#define CERT_SELECT_HAS_KEY_FOR_KEY_EXCHANGE  0x00000020
+#define CERT_SELECT_HARDWARE_ONLY             0x00000040
+#define CERT_SELECT_ALLOW_DUPLICATES          0x00000080
+
+/* CERT_SELECT_CRITERIA dwType values */
+#define CERT_SELECT_BY_ENHKEY_USAGE      1
+#define CERT_SELECT_BY_KEY_USAGE         2
+#define CERT_SELECT_BY_POLICY_OID        3
+#define CERT_SELECT_BY_PROV_NAME         4
+#define CERT_SELECT_BY_EXTENSION         5
+#define CERT_SELECT_BY_SUBJECT_HOST_NAME 6
+#define CERT_SELECT_BY_ISSUER_ATTR       7
+#define CERT_SELECT_BY_SUBJECT_ATTR      8
+#define CERT_SELECT_BY_ISSUER_NAME       9
+#define CERT_SELECT_BY_PUBLIC_KEY        10
+#define CERT_SELECT_BY_TLS_SIGNATURES    11
+
+/* Time stamping */
+#define TIMESTAMP_VERSION                   1
+#define TIMESTAMP_DONT_HASH_DATA            0x00000001
+#define TIMESTAMP_VERIFY_CONTEXT_SIGNATURE  0x00000020
+#define TIMESTAMP_NO_AUTH_RETRIEVAL         0x00020000
+
+typedef struct _CRYPT_TIMESTAMP_ACCURACY {
+    DWORD dwSeconds;
+    DWORD dwMillis;
+    DWORD dwMicros;
+} CRYPT_TIMESTAMP_ACCURACY, *PCRYPT_TIMESTAMP_ACCURACY;
+
+typedef struct _CRYPT_TIMESTAMP_INFO {
+    DWORD                      dwVersion;
+    LPSTR                      pszTSAPolicyId;
+    CRYPT_ALGORITHM_IDENTIFIER HashAlgorithm;
+    CRYPT_DER_BLOB             HashedMessage;
+    CRYPT_INTEGER_BLOB         SerialNumber;
+    FILETIME                   ftTime;
+    PCRYPT_TIMESTAMP_ACCURACY  pvAccuracy;
+    BOOL                       fOrdering;
+    CRYPT_DER_BLOB             Nonce;
+    CRYPT_DER_BLOB             Tsa;
+    DWORD                      cExtension;
+    PCERT_EXTENSION            rgExtension;
+} CRYPT_TIMESTAMP_INFO, *PCRYPT_TIMESTAMP_INFO;
+
+typedef struct _CRYPT_TIMESTAMP_CONTEXT {
+    DWORD                 cbEncoded;
+    BYTE                 *pbEncoded;
+    PCRYPT_TIMESTAMP_INFO pTimeStamp;
+} CRYPT_TIMESTAMP_CONTEXT, *PCRYPT_TIMESTAMP_CONTEXT;
+
+typedef struct _CRYPT_TIMESTAMP_PARA {
+    LPCSTR             pszTSAPolicyId;
+    BOOL               fRequestCerts;
+    CRYPT_INTEGER_BLOB Nonce;
+    DWORD              cExtension;
+    PCERT_EXTENSION    rgExtension;
+} CRYPT_TIMESTAMP_PARA, *PCRYPT_TIMESTAMP_PARA;
+
 #define CERT_CHAIN_CACHE_END_CERT           0x00000001
 #define CERT_CHAIN_THREAD_STORE_SYNC        0x00000002
 #define CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL 0x00000004
@@ -4191,6 +4271,21 @@ WINCRYPT32API PCCERT_CHAIN_CONTEXT WINAPI CertDuplicateCertificateChain(
  PCCERT_CHAIN_CONTEXT pChainContext);
 
 WINCRYPT32API VOID WINAPI CertFreeCertificateChain(PCCERT_CHAIN_CONTEXT pChainContext);
+
+WINCRYPT32API BOOL WINAPI CertSelectCertificateChains(LPCGUID pSelectionContext, DWORD dwFlags,
+ PCCERT_SELECT_CHAIN_PARA pChainParameters, DWORD cCriteria, PCCERT_SELECT_CRITERIA rgpCriteria,
+ HCERTSTORE hStore, PDWORD pcSelection, PCCERT_CHAIN_CONTEXT **pprgpSelection);
+
+WINCRYPT32API VOID WINAPI CertFreeCertificateChainList(PCCERT_CHAIN_CONTEXT *prgpSelection);
+
+WINCRYPT32API BOOL WINAPI CryptRetrieveTimeStamp(LPCWSTR wszUrl, DWORD dwRetrievalFlags,
+ DWORD dwTimeout, LPCSTR pszHashId, const CRYPT_TIMESTAMP_PARA *pPara, const BYTE *pbData,
+ DWORD cbData, PCRYPT_TIMESTAMP_CONTEXT *ppTsContext, PCCERT_CONTEXT *ppTsSigner,
+ HCERTSTORE *phStore);
+
+WINCRYPT32API BOOL WINAPI CryptVerifyTimeStampSignature(const BYTE *pbTSContentInfo,
+ DWORD cbTSContentInfo, const BYTE *pbData, DWORD cbData, HCERTSTORE hAdditionalStore,
+ PCRYPT_TIMESTAMP_CONTEXT *ppTsContext, PCCERT_CONTEXT *ppTsSigner, HCERTSTORE *phStore);
 
 WINCRYPT32API PCCERT_CHAIN_CONTEXT WINAPI CertFindChainInStore(HCERTSTORE hCertStore,
  DWORD dwCertEncodingType, DWORD dwFindFlags, DWORD dwFindType,
