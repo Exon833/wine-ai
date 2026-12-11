@@ -1,0 +1,35 @@
+# Rule 22: every feature release (tag wine-ai-X.Y.0) becomes a GitHub release
+# with its source code as a tar.xz; the annotated tag's message is the release notes.
+name: Release
+
+on:
+  push:
+    tags: ['wine-ai-*.*.0']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing feature release tag, e.g. wine-ai-11.55.0'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - name: Package the source code as tar.xz
+        run: |
+          case "$TAG" in wine-ai-*.*.0) ;; *) echo "$TAG is not a feature release tag (wine-ai-X.Y.0)"; exit 1 ;; esac
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          git archive --format=tar --prefix="$TAG/" "$TAG" | xz -T0 > "$TAG.tar.xz"
+          sha256sum "$TAG.tar.xz" > "$TAG.tar.xz.sha256"
+          ls -l "$TAG".tar.xz*
+      - name: Publish the GitHub release
+        run: gh release create "$TAG" "$TAG.tar.xz" "$TAG.tar.xz.sha256" --verify-tag --notes-from-tag --title "wine-ai ${TAG#wine-ai-}"
