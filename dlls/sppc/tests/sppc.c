@@ -44,6 +44,9 @@ static const char test_licence_text[] =
     "<tm:infoStr name=\"productName\">Wine test product</tm:infoStr>"
     "</tm:infoList></tm:infoTables></r:otherInfo></r:license></rg:licenseGroup>";
 
+static HRESULT (WINAPI *pSLSetAuthenticationData)(HSLC, UINT, const BYTE *);
+static HRESULT (WINAPI *pSLGetAuthenticationResult)(HSLC, UINT *, PBYTE *);
+
 static void test_licence_store(void)
 {
     SL_LICENSING_STATUS *status;
@@ -125,9 +128,11 @@ static void test_licence_store(void)
     ok(hr == SL_E_VALUE_NOT_FOUND, "got hr %#lx\n", hr);
     hr = SLUnloadApplicationPolicies(policies, 0);
     ok(hr == S_OK, "got hr %#lx\n", hr);
-    hr = SLSetAuthenticationData(handle, 4, (const BYTE *)"data");
+    pSLSetAuthenticationData = (void *)GetProcAddress(LoadLibraryA("sppc.dll"), "SLSetAuthenticationData");
+    pSLGetAuthenticationResult = (void *)GetProcAddress(LoadLibraryA("sppc.dll"), "SLGetAuthenticationResult");
+    hr = pSLSetAuthenticationData(handle, 4, (const BYTE *)"data");
     ok(hr == S_OK, "got hr %#lx\n", hr);
-    hr = SLGetAuthenticationResult(handle, &size, &data);
+    hr = pSLGetAuthenticationResult(handle, &size, &data);
     ok(hr == SL_E_VALUE_NOT_FOUND, "got hr %#lx\n", hr);
 
     hr = SLUninstallLicense(handle, &file_id);
