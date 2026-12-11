@@ -279,6 +279,42 @@ static BOOL session_set_option( struct object_header *hdr, DWORD option, void *b
         return TRUE;
     }
 
+    case WINHTTP_OPTION_IPV6_FAST_FALLBACK:
+        if (buflen != sizeof(BOOL))
+        {
+            SetLastError( ERROR_INSUFFICIENT_BUFFER );
+            return FALSE;
+        }
+        FIXME( "WINHTTP_OPTION_IPV6_FAST_FALLBACK: %d\n", *(BOOL *)buffer );
+        return TRUE;
+
+    case WINHTTP_OPTION_ASSURED_NON_BLOCKING_CALLBACKS:
+        if (buflen != sizeof(BOOL))
+        {
+            SetLastError( ERROR_INSUFFICIENT_BUFFER );
+            return FALSE;
+        }
+        FIXME( "WINHTTP_OPTION_ASSURED_NON_BLOCKING_CALLBACKS: %d\n", *(BOOL *)buffer );
+        return TRUE;
+
+    case WINHTTP_OPTION_ENABLE_HTTP2_PLUS_CLIENT_CERT:
+    {
+        FIXME( "WINHTTP_OPTION_ENABLE_HTTP2_PLUS_CLIENT_CERT: %d\n", *(BOOL *)buffer );
+        return TRUE;
+    }
+
+    case WINHTTP_OPTION_AUTOLOGON_POLICY:
+    {
+        if (buflen != sizeof(hdr->logon_policy))
+        {
+            SetLastError( ERROR_INSUFFICIENT_BUFFER );
+            return FALSE;
+        }
+        hdr->logon_policy = *(DWORD *)buffer;
+        TRACE( "logon_policy %#lx\n", hdr->logon_policy );
+        return TRUE;
+    }
+
     default:
         FIXME( "unimplemented option %lu\n", option );
         SetLastError( ERROR_WINHTTP_INVALID_OPTION );
@@ -620,6 +656,7 @@ HINTERNET WINAPI WinHttpConnect( HINTERNET hsession, const WCHAR *server, INTERN
     connect->hdr.notify_mask = session->hdr.notify_mask;
     connect->hdr.context = session->hdr.context;
     connect->hdr.redirect_policy = session->hdr.redirect_policy;
+    connect->hdr.logon_policy = session->hdr.logon_policy;
 
     addref_object( &session->hdr );
     connect->session = session;
@@ -1307,6 +1344,7 @@ HINTERNET WINAPI WinHttpOpenRequest( HINTERNET hconnect, const WCHAR *verb, cons
     request->hdr.notify_mask = connect->hdr.notify_mask;
     request->hdr.context = connect->hdr.context;
     request->hdr.redirect_policy = connect->hdr.redirect_policy;
+    request->hdr.logon_policy = connect->hdr.logon_policy;
     init_queue( &request->queue );
 
     addref_object( &connect->hdr );
@@ -1391,6 +1429,14 @@ static BOOL query_option( struct object_header *hdr, DWORD option, void *buffer,
 
         *(DWORD_PTR *)buffer = hdr->context;
         *buflen = sizeof(DWORD_PTR);
+        return TRUE;
+    }
+    case WINHTTP_OPTION_AUTOLOGON_POLICY:
+    {
+        if (!validate_buffer( buffer, buflen, sizeof(DWORD) )) return FALSE;
+
+        *(DWORD *)buffer = hdr->logon_policy;
+        *buflen = sizeof(DWORD);
         return TRUE;
     }
     default:

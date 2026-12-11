@@ -1410,6 +1410,10 @@ static void test_InternetSetOption(void)
     ret = InternetSetOptionA(ses, INTERNET_OPTION_REFRESH, NULL, 0);
     ok(ret == TRUE, "InternetSetOption should've succeeded\n");
 
+    ulArg = 30000;
+    ret = InternetSetOptionA(ses, INTERNET_OPTION_LISTEN_TIMEOUT, &ulArg, sizeof(ulArg));
+    ok(ret == TRUE, "InternetSetOption(INTERNET_OPTION_LISTEN_TIMEOUT) failed: %lu\n", GetLastError());
+
     SetLastError(0xdeadbeef);
     ret = InternetSetOptionA(req, INTERNET_OPTION_REFRESH, NULL, 0);
     ok(ret == FALSE, "InternetSetOption should've failed\n");

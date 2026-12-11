@@ -3566,6 +3566,10 @@ BOOL WINAPI InternetSetOptionW(HINTERNET hInternet, DWORD dwOption,
         FIXME("INTERNET_OPTION_CONNECT_RETRIES %ld\n", retries);
         break;
     }
+    case INTERNET_OPTION_LISTEN_TIMEOUT:
+        /* documented as "Not implemented"; callers still expect the set to succeed */
+        FIXME("INTERNET_OPTION_LISTEN_TIMEOUT; STUB\n");
+        break;
     case INTERNET_OPTION_CONTEXT_VALUE:
     {
         if (!lpwhh)
