@@ -9323,6 +9323,33 @@ static void test_window_classes(void)
     }
 }
 
+/* Applications such as Microsoft Office ship their own riched20.dll and load it by full path. */
+static void test_app_local_dll(void)
+{
+    WCHAR exe_path[MAX_PATH], dir[MAX_PATH], dll_path[MAX_PATH];
+    HMODULE module;
+    BOOL ret;
+
+    GetModuleFileNameW(NULL, exe_path, ARRAY_SIZE(exe_path));
+    GetTempPathW(ARRAY_SIZE(dir), dir);
+    lstrcatW(dir, L"riched20_app_local");
+    CreateDirectoryW(dir, NULL);
+    lstrcpyW(dll_path, dir);
+    lstrcatW(dll_path, L"\\riched20.dll");
+    ret = CopyFileW(exe_path, dll_path, FALSE);
+    ok(ret, "CopyFileW failed, error %lu\n", GetLastError());
+
+    /* any image will do: the test executable stands in for an application's own copy */
+    module = LoadLibraryW(dll_path);
+    ok(module != NULL, "LoadLibraryW failed, error %lu\n", GetLastError());
+    ok(module != hmoduleRichEdit, "got the system riched20\n");
+    ok(!GetProcAddress(module, "CreateTextServices"), "got the system riched20 exports\n");
+
+    FreeLibrary(module);
+    DeleteFileW(dll_path);
+    RemoveDirectoryW(dir);
+}
+
 START_TEST( editor )
 {
   BOOL ret;
@@ -9333,6 +9360,7 @@ START_TEST( editor )
   is_lang_japanese = (PRIMARYLANGID(GetSystemDefaultLangID()) == LANG_JAPANESE);
 
   test_window_classes();
+  test_app_local_dll();
   test_WM_CHAR();
   test_EM_FINDTEXT(FALSE);
   test_EM_FINDTEXT(TRUE);

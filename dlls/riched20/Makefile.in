@@ -2,7 +2,7 @@ MODULE    = riched20.dll
 IMPORTLIB = riched20
 IMPORTS   = uuid ole32 oleaut32 imm32 user32 gdi32
 
-EXTRADLLFLAGS = -Wl,--image-base,0x7ac00000
+EXTRADLLFLAGS = -Wl,--image-base,0x7ac00000 -Wb,--prefer-native
 
 SOURCES = \
 	caret.c \
