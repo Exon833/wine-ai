@@ -27,6 +27,7 @@
 
 #include "windef.h"
 #include "winbase.h"
+#include "winsock2.h"
 #include "initguid.h"
 #include "urlmon.h"
 #include "wininet.h"
@@ -3981,6 +3982,176 @@ static BOOL can_do_https(void)
     return ret;
 }
 
+static const WCHAR redirect_target_url[] = L"ms-appx-web://Microsoft.AAD.BrokerPlugin/test?code=abc&state=s1";
+static WCHAR redirecting_status_url[256];
+static BOOL redirect_data_available;
+static HRESULT redirect_stop_hres;
+
+static HRESULT WINAPI redirect_bsc_QueryInterface(IBindStatusCallback *iface, REFIID riid, void **ppv)
+{
+    if(IsEqualGUID(riid, &IID_IUnknown) || IsEqualGUID(riid, &IID_IBindStatusCallback)) {
+        *ppv = iface;
+        return S_OK;
+    }
+    *ppv = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG WINAPI redirect_bsc_AddRef(IBindStatusCallback *iface)
+{
+    return 2;
+}
+
+static ULONG WINAPI redirect_bsc_Release(IBindStatusCallback *iface)
+{
+    return 1;
+}
+
+static HRESULT WINAPI redirect_bsc_OnStartBinding(IBindStatusCallback *iface, DWORD reserved, IBinding *binding)
+{
+    return S_OK;
+}
+
+static HRESULT WINAPI redirect_bsc_GetPriority(IBindStatusCallback *iface, LONG *priority)
+{
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI redirect_bsc_OnLowResource(IBindStatusCallback *iface, DWORD reserved)
+{
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI redirect_bsc_OnProgress(IBindStatusCallback *iface, ULONG progress, ULONG progress_max,
+        ULONG status_code, LPCWSTR status_text)
+{
+    if(status_code == BINDSTATUS_REDIRECTING && status_text)
+        lstrcpynW(redirecting_status_url, status_text, ARRAY_SIZE(redirecting_status_url));
+    return S_OK;
+}
+
+static HRESULT WINAPI redirect_bsc_OnStopBinding(IBindStatusCallback *iface, HRESULT hresult, LPCWSTR error)
+{
+    redirect_stop_hres = hresult;
+    return S_OK;
+}
+
+static HRESULT WINAPI redirect_bsc_GetBindInfo(IBindStatusCallback *iface, DWORD *bindf, BINDINFO *bindinfo)
+{
+    DWORD size = bindinfo->cbSize;
+
+    memset(bindinfo, 0, size);
+    bindinfo->cbSize = size;
+    *bindf = BINDF_GETNEWESTVERSION | BINDF_NOWRITECACHE;
+    return S_OK;
+}
+
+static HRESULT WINAPI redirect_bsc_OnDataAvailable(IBindStatusCallback *iface, DWORD flags, DWORD size,
+        FORMATETC *format, STGMEDIUM *medium)
+{
+    redirect_data_available = TRUE;
+    return S_OK;
+}
+
+static HRESULT WINAPI redirect_bsc_OnObjectAvailable(IBindStatusCallback *iface, REFIID riid, IUnknown *unk)
+{
+    return E_NOTIMPL;
+}
+
+static const IBindStatusCallbackVtbl redirect_bsc_vtbl = {
+    redirect_bsc_QueryInterface,
+    redirect_bsc_AddRef,
+    redirect_bsc_Release,
+    redirect_bsc_OnStartBinding,
+    redirect_bsc_GetPriority,
+    redirect_bsc_OnLowResource,
+    redirect_bsc_OnProgress,
+    redirect_bsc_OnStopBinding,
+    redirect_bsc_GetBindInfo,
+    redirect_bsc_OnDataAvailable,
+    redirect_bsc_OnObjectAvailable
+};
+
+static IBindStatusCallback redirect_bsc = { &redirect_bsc_vtbl };
+
+/* Answers every connection with a redirect to a non-http scheme, until the listening socket is closed. */
+static DWORD WINAPI redirect_server_thread(void *param)
+{
+    SOCKET listen_socket = (SOCKET)param, connection;
+    char request[4096], response[256];
+    int received, count;
+
+    while((connection = accept(listen_socket, NULL, NULL)) != INVALID_SOCKET) {
+        received = 0;
+        while(received < sizeof(request) - 1
+              && (count = recv(connection, request + received, sizeof(request) - 1 - received, 0)) > 0) {
+            received += count;
+            request[received] = 0;
+            if(strstr(request, "\r\n\r\n"))
+                break;
+        }
+        sprintf(response, "HTTP/1.1 302 Found\r\nLocation: %ls\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                redirect_target_url);
+        send(connection, response, strlen(response), 0);
+        closesocket(connection);
+    }
+    return 0;
+}
+
+static void test_redirect_to_other_scheme(void)
+{
+    struct sockaddr_in address = {0};
+    int address_length = sizeof(address);
+    IUnknown *unk = NULL;
+    IMoniker *moniker;
+    IBindCtx *bind_ctx;
+    SOCKET listen_socket;
+    HANDLE server_thread;
+    WSADATA wsa_data;
+    WCHAR url[64];
+    HRESULT hres;
+
+    WSAStartup(MAKEWORD(2, 2), &wsa_data);
+    listen_socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if(bind(listen_socket, (struct sockaddr *)&address, sizeof(address))
+       || listen(listen_socket, 2) || getsockname(listen_socket, (struct sockaddr *)&address, &address_length)) {
+        skip("Could not start a loopback server: %d\n", WSAGetLastError());
+        closesocket(listen_socket);
+        WSACleanup();
+        return;
+    }
+    wsprintfW(url, L"http://127.0.0.1:%u/", ntohs(address.sin_port));
+    server_thread = CreateThread(NULL, 0, redirect_server_thread, (void *)listen_socket, 0, NULL);
+
+    redirecting_status_url[0] = 0;
+    redirect_data_available = FALSE;
+    redirect_stop_hres = S_OK;
+
+    hres = CreateURLMoniker(NULL, url, &moniker);
+    ok(hres == S_OK, "CreateURLMoniker failed: %08lx\n", hres);
+    hres = CreateAsyncBindCtx(0, &redirect_bsc, NULL, &bind_ctx);
+    ok(hres == S_OK, "CreateAsyncBindCtx failed: %08lx\n", hres);
+
+    hres = IMoniker_BindToStorage(moniker, bind_ctx, NULL, &IID_IStream, (void **)&unk);
+    ok(FAILED(hres), "BindToStorage returned %08lx\n", hres);
+    ok(!unk, "unk = %p\n", unk);
+    ok(!lstrcmpW(redirecting_status_url, redirect_target_url), "BINDSTATUS_REDIRECTING url = %s\n",
+       wine_dbgstr_w(redirecting_status_url));
+    ok(FAILED(redirect_stop_hres), "OnStopBinding hresult = %08lx\n", redirect_stop_hres);
+    ok(!redirect_data_available, "the 302 response was delivered as data\n");
+
+    if(unk)
+        IUnknown_Release(unk);
+    IBindCtx_Release(bind_ctx);
+    IMoniker_Release(moniker);
+    closesocket(listen_socket);
+    WaitForSingleObject(server_thread, 5000);
+    CloseHandle(server_thread);
+    WSACleanup();
+}
+
 START_TEST(url)
 {
     HMODULE hurlmon;
@@ -4011,6 +4182,9 @@ START_TEST(url)
 
     trace("test CreateAsyncBindCtxEx...\n");
     test_CreateAsyncBindCtxEx();
+
+    trace("test redirect to another scheme...\n");
+    test_redirect_to_other_scheme();
 
     trace("test RegisterBindStatusCallback...\n");
     if(test_RegisterBindStatusCallback()) {
