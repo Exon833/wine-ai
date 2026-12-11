@@ -947,6 +947,19 @@ static void testGetDllDirectory(void)
 
     /* unset whatever we did so following tests won't be affected */
     pSetDllDirectoryA(NULL);
+
+    /* no directory set: empty string, no error */
+    bufferA[0] = 'A';
+    SetLastError(0xdeadbeef);
+    ret = pGetDllDirectoryA(MAX_PATH, bufferA);
+    ok(!ret && !bufferA[0], "got %lu, %s\n", ret, debugstr_a(bufferA));
+    ok(GetLastError() == 0xdeadbeef || GetLastError() == ERROR_SUCCESS, "got error %lu\n", GetLastError());
+
+    bufferW[0] = 'A';
+    SetLastError(0xdeadbeef);
+    ret = pGetDllDirectoryW(MAX_PATH, bufferW);
+    ok(!ret && !bufferW[0], "got %lu, %s\n", ret, debugstr_w(bufferW));
+    ok(GetLastError() == 0xdeadbeef || GetLastError() == ERROR_SUCCESS, "got error %lu\n", GetLastError());
 }
 
 static void init_pointers(void)

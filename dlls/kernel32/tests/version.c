@@ -29,6 +29,7 @@ static BOOL (WINAPI * pGetProductInfo)(DWORD, DWORD, DWORD, DWORD, DWORD *);
 static UINT (WINAPI * pEnumSystemFirmwareTables)(DWORD, void *, DWORD);
 static UINT (WINAPI * pGetSystemFirmwareTable)(DWORD, DWORD, void *, DWORD);
 static LONG (WINAPI * pPackageIdFromFullName)(const WCHAR *, UINT32, UINT32 *, BYTE *);
+static LONG (WINAPI * pFindPackagesByPackageFamily)(const WCHAR *, UINT32, UINT32 *, WCHAR **, UINT32 *, WCHAR *, UINT32 *);
 static NTSTATUS (WINAPI * pNtQuerySystemInformation)(SYSTEM_INFORMATION_CLASS, void *, ULONG, ULONG *);
 static NTSTATUS (WINAPI * pRtlGetVersion)(RTL_OSVERSIONINFOEXW *);
 
@@ -50,6 +51,7 @@ static void init_function_pointers(void)
     GET_PROC(EnumSystemFirmwareTables);
     GET_PROC(GetSystemFirmwareTable);
     GET_PROC(PackageIdFromFullName);
+    GET_PROC(FindPackagesByPackageFamily);
 
     hmod = GetModuleHandleA("ntdll.dll");
 
@@ -1101,6 +1103,24 @@ static void test_pe_os_version(void)
     }
 }
 
+static void test_FindPackagesByPackageFamily(void)
+{
+    UINT32 count = 0xdeadbeef, length = 0xdeadbeef;
+    LONG ret;
+
+    if (!pFindPackagesByPackageFamily)
+    {
+        win_skip("FindPackagesByPackageFamily not available.\n");
+        return;
+    }
+
+    ret = pFindPackagesByPackageFamily(L"WineTest.NoSuchPackage_0abcdefghjkme", PACKAGE_FILTER_HEAD | PACKAGE_FILTER_DIRECT,
+                                       &count, NULL, &length, NULL, NULL);
+    ok(ret == ERROR_SUCCESS, "got %ld.\n", ret);
+    ok(!count, "got count %u.\n", count);
+    ok(!length, "got length %u.\n", length);
+}
+
 START_TEST(version)
 {
     char **argv;
@@ -1128,4 +1148,5 @@ START_TEST(version)
     test_pe_os_version();
     test_SystemFirmwareTable();
     test_PackageIdFromFullName();
+    test_FindPackagesByPackageFamily();
 }

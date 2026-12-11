@@ -1640,6 +1640,25 @@ LONG WINAPI DECLSPEC_HOTPATCH GetPackagesByPackageFamily(const WCHAR *family_nam
 }
 
 /***********************************************************************
+ *         FindPackagesByPackageFamily   (kernelbase.@)
+ */
+LONG WINAPI FindPackagesByPackageFamily(const WCHAR *family_name, UINT32 filters, UINT32 *count,
+                                        WCHAR **full_names, UINT32 *buffer_len, WCHAR *buffer,
+                                        UINT32 *properties)
+{
+    FIXME( "(%s %#x %p %p %p %p %p): stub\n", debugstr_w(family_name), filters, count, full_names,
+           buffer_len, buffer, properties );
+
+    if (!count || !buffer_len)
+        return ERROR_INVALID_PARAMETER;
+
+    /* No packages are installed. */
+    *count = 0;
+    *buffer_len = 0;
+    return ERROR_SUCCESS;
+}
+
+/***********************************************************************
  *         GetPackagePathByFullName   (kernelbase.@)
  */
 LONG WINAPI GetPackagePathByFullName(const WCHAR *name, UINT32 *len, WCHAR *path)

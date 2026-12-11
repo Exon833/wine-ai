@@ -4898,6 +4898,32 @@ static void test_OpenFileById(void)
     DeleteFileA(tempFileName);
 }
 
+static void test_SetFileShortName(void)
+{
+    char path[MAX_PATH], filename[MAX_PATH];
+    HANDLE handle;
+    BOOL ret;
+
+    GetTempPathA(sizeof(path), path);
+    GetTempFileNameA(path, "tst", 0, filename);
+    handle = CreateFileA(filename, GENERIC_WRITE | DELETE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    ok(handle != INVALID_HANDLE_VALUE, "CreateFile failed, error %lu\n", GetLastError());
+
+    /* SeRestorePrivilege is not enabled by default. */
+    SetLastError(0xdeadbeef);
+    ret = SetFileShortNameW(handle, L"WINETEST.TXT");
+    ok(!ret, "SetFileShortNameW succeeded\n");
+    ok(GetLastError() == ERROR_PRIVILEGE_NOT_HELD, "got error %lu\n", GetLastError());
+
+    SetLastError(0xdeadbeef);
+    ret = SetFileShortNameA(handle, "WINETEST.TXT");
+    ok(!ret, "SetFileShortNameA succeeded\n");
+    ok(GetLastError() == ERROR_PRIVILEGE_NOT_HELD, "got error %lu\n", GetLastError());
+
+    CloseHandle(handle);
+    DeleteFileA(filename);
+}
+
 static void test_SetFileValidData(void)
 {
     BOOL ret;
@@ -6957,6 +6983,7 @@ START_TEST(file)
     test_GetFileInformationByHandleEx();
     test_OpenFileById();
     test_SetFileValidData();
+    test_SetFileShortName();
     test_WriteFileGather();
     test_file_access();
     test_GetFinalPathNameByHandleA();

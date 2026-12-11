@@ -264,6 +264,33 @@ BOOL WINAPI SetFileCompletionNotificationModes( HANDLE file, UCHAR flags )
 }
 
 
+/**************************************************************************
+ *           SetFileShortNameW   (KERNEL32.@)
+ *
+ * Wine derives short names from the long name and cannot store custom ones,
+ * so fail like Windows does for a caller without SeRestorePrivilege enabled.
+ */
+BOOL WINAPI SetFileShortNameW( HANDLE file, LPCWSTR short_name )
+{
+    FIXME( "(%p, %s): not supported\n", file, debugstr_w(short_name) );
+
+    SetLastError( short_name ? ERROR_PRIVILEGE_NOT_HELD : ERROR_INVALID_PARAMETER );
+    return FALSE;
+}
+
+
+/**************************************************************************
+ *           SetFileShortNameA   (KERNEL32.@)
+ */
+BOOL WINAPI SetFileShortNameA( HANDLE file, LPCSTR short_name )
+{
+    WCHAR *short_nameW = NULL;
+
+    if (short_name && !(short_nameW = FILE_name_AtoW( short_name, FALSE ))) return FALSE;
+    return SetFileShortNameW( file, short_nameW );
+}
+
+
 /*************************************************************************
  *           SetHandleCount   (KERNEL32.@)
  */
