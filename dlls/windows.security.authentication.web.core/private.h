@@ -32,15 +32,60 @@
 #define WIDL_using_Windows_Foundation
 #define WIDL_using_Windows_Foundation_Collections
 #include "windows.foundation.h"
+#define WIDL_using_Windows_Storage_Streams
 #define WIDL_using_Windows_System
 #define WIDL_using_Windows_Security_Credentials
 #define WIDL_using_Windows_Security_Authentication_Web_Core
 #include "windows.security.authentication.web.core.h"
 
 #include "async_private.h"
+#include "aad.h"
 
 extern HRESULT async_operation_inspectable_create( const GUID *iid, IUnknown *invoker, IUnknown *param, async_operation_callback callback,
                                                    IAsyncOperation_IInspectable **out );
+
+struct vector_iids
+{
+    const GUID *vector;
+    const GUID *view;
+    const GUID *iterable;
+    const GUID *iterator;
+};
+extern HRESULT vector_create( const struct vector_iids *iids, void **out );
+
+/* map.c: Windows.Foundation.Collections.StringMap-like IMap<HSTRING, HSTRING> */
+extern HRESULT string_map_create( const struct aad_param *params, UINT32 count, IMap_HSTRING_HSTRING **out );
+extern HRESULT string_map_get_params( IMap_HSTRING_HSTRING *map, struct aad_param **params, UINT32 *count );
+extern void free_params( struct aad_param *params, UINT32 count );
+
+/* account.c */
+extern HRESULT web_account_provider_create( const WCHAR *id, const WCHAR *display_name, HSTRING authority, IWebAccountProvider **out );
+extern HRESULT web_account_create( IWebAccountProvider *provider, const WCHAR *id, const WCHAR *user_name,
+                                   const WCHAR *authority, IWebAccount **out );
+
+/* request.c */
+extern IActivationFactory *token_request_factory;
+
+/* result.c */
+extern HRESULT token_request_result_create( IWebAccountProvider *provider, const struct aad_result *result, IWebTokenRequestResult **out );
+extern HRESULT find_all_accounts_result_create( IVectorView_WebAccount *accounts, IFindAllAccountsResult **out );
+
+#define DEFINE_IINSPECTABLE_STUBS( pfx, iface_type )                                               \
+    static HRESULT WINAPI pfx##_GetIids( iface_type *iface, ULONG *iid_count, IID **iids )         \
+    {                                                                                              \
+        FIXME( "iface %p, iid_count %p, iids %p stub!\n", iface, iid_count, iids );               \
+        return E_NOTIMPL;                                                                          \
+    }                                                                                              \
+    static HRESULT WINAPI pfx##_GetRuntimeClassName( iface_type *iface, HSTRING *class_name )      \
+    {                                                                                              \
+        FIXME( "iface %p, class_name %p stub!\n", iface, class_name );                            \
+        return E_NOTIMPL;                                                                          \
+    }                                                                                              \
+    static HRESULT WINAPI pfx##_GetTrustLevel( iface_type *iface, TrustLevel *trust_level )        \
+    {                                                                                              \
+        FIXME( "iface %p, trust_level %p stub!\n", iface, trust_level );                          \
+        return E_NOTIMPL;                                                                          \
+    }
 
 #define DEFINE_IINSPECTABLE_( pfx, iface_type, impl_type, impl_from, iface_mem, expr )             \
     static inline impl_type *impl_from( iface_type *iface )                                        \
