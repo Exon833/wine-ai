@@ -40,7 +40,8 @@ jobs:
           sudo -u builder makepkg --printsrcinfo | diff -u .SRCINFO -
 
       - name: namcap PKGBUILD
-        run: namcap PKGBUILD | tee namcap.log && ! grep ' E: ' namcap.log
+        run: |
+          namcap PKGBUILD | tee namcap.log && ! grep ' E: ' namcap.log
 
       - name: Build the package
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
