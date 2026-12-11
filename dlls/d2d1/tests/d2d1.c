@@ -30,6 +30,7 @@
 #include "initguid.h"
 #include "dwrite.h"
 #include "wincodec.h"
+#include "shlwapi.h"
 
 DEFINE_GUID(CLSID_TestEffect, 0xb9ee12e9,0x32d9,0xe659,0xac,0x61,0x2d,0x7c,0xea,0x69,0x28,0x78);
 DEFINE_GUID(CLSID_TestEffect2, 0xb9ee12e9,0x32d9,0xe659,0xac,0x61,0x2d,0x7c,0xea,0x69,0x28,0x79);
@@ -17554,6 +17555,334 @@ static void test_path_geometry_stream(BOOL d3d11)
     release_test_context(&ctx);
 }
 
+static IStream *create_svg_stream(const char *xml)
+{
+    return SHCreateMemStream((const BYTE *)xml, strlen(xml));
+}
+
+#define check_svg_tag_name(e, n) check_svg_tag_name_(__LINE__, e, n)
+static void check_svg_tag_name_(unsigned int line, ID2D1SvgElement *element, const WCHAR *expected_name)
+{
+    UINT32 length = ID2D1SvgElement_GetTagNameLength(element);
+    WCHAR name[16] = {0};
+    HRESULT hr;
+
+    ok_(__FILE__, line)(length == wcslen(expected_name), "Got unexpected tag name length %u.\n", length);
+    hr = ID2D1SvgElement_GetTagName(element, name, ARRAY_SIZE(name));
+    ok_(__FILE__, line)(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ok_(__FILE__, line)(!wcscmp(name, expected_name), "Got unexpected tag name %s.\n", debugstr_w(name));
+}
+
+/* Draws the document over a white background and checks the centres of the four quadrants
+ * (top left, top right, bottom left, bottom right). For the 640x480 target they stay inside
+ * a square viewBox even when it is letterboxed by the default preserveAspectRatio. */
+#define check_svg_drawing(a, b, c, d) check_svg_drawing_(__LINE__, a, b, c, d)
+static void check_svg_drawing_(unsigned int line, struct d2d1_test_context *ctx, ID2D1DeviceContext5 *context,
+        ID2D1SvgDocument *document, const DWORD *expected_colours)
+{
+    struct resource_readback rb;
+    unsigned int i, x, y;
+    D2D1_COLOR_F white;
+    DWORD colour;
+    HRESULT hr;
+
+    set_color(&white, 1.0f, 1.0f, 1.0f, 1.0f);
+    ID2D1DeviceContext5_BeginDraw(context);
+    ID2D1DeviceContext5_Clear(context, &white);
+    ID2D1DeviceContext5_DrawSvgDocument(context, document);
+    hr = ID2D1DeviceContext5_EndDraw(context, NULL, NULL);
+    ok_(__FILE__, line)(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+
+    get_surface_readback(ctx, &rb);
+    for (i = 0; i < 4; ++i)
+    {
+        x = rb.width * (1 + 2 * (i % 2)) / 4;
+        y = rb.height * (1 + 2 * (i / 2)) / 4;
+        colour = get_readback_colour(&rb, x, y);
+        ok_(__FILE__, line)(compare_colour(colour, expected_colours[i], 1),
+                "Got unexpected colour 0x%08lx at (%u, %u), expected 0x%08lx.\n", colour, x, y, expected_colours[i]);
+    }
+    release_resource_readback(&rb);
+}
+
+static void test_svg_document(BOOL d3d11)
+{
+    static const struct
+    {
+        const char *xml;
+        DWORD colours[4];
+    }
+    drawing_tests[] =
+    {
+        {"<svg viewBox='0 0 10 10'><path d='M0 0 H10 V5 H0 Z' fill='#00ff00'/></svg>",
+                {0xff00ff00, 0xff00ff00, 0xffffffff, 0xffffffff}},
+        {"<svg viewBox='0 0 10 10'><g transform='translate(5 0)'><rect width='5' height='10' fill='black'/></g></svg>",
+                {0xffffffff, 0xff000000, 0xffffffff, 0xff000000}},
+        /* An upper half disc from one arc; the fill comes from the style attribute. */
+        {"<svg viewBox='0 0 10 10'><path d='M0 5 A5 5 0 0 1 10 5 Z' style='fill: #0000ff'/></svg>",
+                {0xff0000ff, 0xff0000ff, 0xffffffff, 0xffffffff}},
+    };
+    static const DWORD two_rects_colours[] = {0xffff0000, 0xff0000ff, 0xffff0000, 0xff0000ff};
+    static const char two_rects_xml[] = "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'>"
+            "<rect x='0' y='0' width='2' height='4' fill='#ff0000'/>"
+            "<rect x='2' y='0' width='2' height='4' fill='rgb(0,0,255)'/></svg>";
+    ID2D1SvgElement *root, *rect, *circle, *title, *element, *child, *child2;
+    ID2D1SvgDocument *document, *document2;
+    ID2D1DeviceContext5 *context;
+    struct d2d1_test_context ctx;
+    D2D1_SVG_VIEWBOX viewbox;
+    D2D1_MATRIX_3X2_F matrix;
+    WCHAR buffer[16] = {0};
+    D2D1_SIZE_F size;
+    IStream *stream;
+    unsigned int i;
+    UINT32 length;
+    float value;
+    HRESULT hr;
+    ULONG ref;
+
+    if (!init_test_context(&ctx, d3d11))
+        return;
+
+    if (FAILED(ID2D1DeviceContext_QueryInterface(ctx.context, &IID_ID2D1DeviceContext5, (void **)&context)))
+    {
+        win_skip("ID2D1DeviceContext5 is not supported.\n");
+        release_test_context(&ctx);
+        return;
+    }
+
+    /* Empty document. */
+    set_size_f(&size, 16.0f, 8.0f);
+    hr = ID2D1DeviceContext5_CreateSvgDocument(context, NULL, size, &document);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    if (FAILED(hr))
+    {
+        ID2D1DeviceContext5_Release(context);
+        release_test_context(&ctx);
+        return;
+    }
+    size = ID2D1SvgDocument_GetViewportSize(document);
+    ok(size.width == 16.0f && size.height == 8.0f, "Got unexpected viewport size {%.8e, %.8e}.\n", size.width, size.height);
+    ID2D1SvgDocument_GetRoot(document, &root);
+    ok(!!root, "Expected a root element.\n");
+    check_svg_tag_name(root, L"svg");
+    ok(!ID2D1SvgElement_HasChildren(root), "Expected no children.\n");
+    set_size_f(&size, 32.0f, 32.0f);
+    hr = ID2D1SvgDocument_SetViewportSize(document, size);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    size = ID2D1SvgDocument_GetViewportSize(document);
+    ok(size.width == 32.0f && size.height == 32.0f, "Got unexpected viewport size {%.8e, %.8e}.\n", size.width, size.height);
+
+    /* Tree manipulation. */
+    hr = ID2D1SvgElement_CreateChild(root, L"rect", &rect);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ok(ID2D1SvgElement_HasChildren(root), "Expected children.\n");
+    ID2D1SvgElement_GetFirstChild(root, &element);
+    ok(element == rect, "Got unexpected first child %p, expected %p.\n", element, rect);
+    ID2D1SvgElement_Release(element);
+    ID2D1SvgElement_GetLastChild(root, &element);
+    ok(element == rect, "Got unexpected last child %p, expected %p.\n", element, rect);
+    ID2D1SvgElement_Release(element);
+    ID2D1SvgElement_GetParent(rect, &element);
+    ok(element == root, "Got unexpected parent %p, expected %p.\n", element, root);
+    ID2D1SvgElement_Release(element);
+    ID2D1SvgElement_GetDocument(rect, &document2);
+    ok(document2 == document, "Got unexpected document %p, expected %p.\n", document2, document);
+    ID2D1SvgDocument_Release(document2);
+
+    hr = ID2D1SvgElement_CreateChild(root, L"circle", &circle);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    hr = ID2D1SvgElement_GetNextChild(root, rect, &element);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ok(element == circle, "Got unexpected next child %p, expected %p.\n", element, circle);
+    if (hr == S_OK) ID2D1SvgElement_Release(element);
+    hr = ID2D1SvgElement_GetPreviousChild(root, circle, &element);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ok(element == rect, "Got unexpected previous child %p, expected %p.\n", element, rect);
+    if (hr == S_OK) ID2D1SvgElement_Release(element);
+    hr = ID2D1SvgElement_RemoveChild(root, circle);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ID2D1SvgElement_GetParent(circle, &element);
+    ok(!element, "Got unexpected parent %p.\n", element);
+    hr = ID2D1SvgElement_AppendChild(root, circle);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ID2D1SvgElement_GetLastChild(root, &element);
+    ok(element == circle, "Got unexpected last child %p, expected %p.\n", element, circle);
+    ID2D1SvgElement_Release(element);
+
+    /* Attributes. */
+    hr = ID2D1SvgElement_SetAttributeValueString(rect, L"width", D2D1_SVG_ATTRIBUTE_STRING_TYPE_SVG, L"10");
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ok(ID2D1SvgElement_IsAttributeSpecified(rect, L"width", NULL), "Expected width to be specified.\n");
+    ok(!ID2D1SvgElement_IsAttributeSpecified(rect, L"height", NULL), "Expected height to be unspecified.\n");
+    value = 0.0f;
+    hr = ID2D1SvgElement_GetAttributeValuePod(rect, L"width", D2D1_SVG_ATTRIBUTE_POD_TYPE_FLOAT, &value, sizeof(value));
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ok(value == 10.0f, "Got unexpected width %.8e.\n", value);
+    length = 0;
+    hr = ID2D1SvgElement_GetAttributeValueLength(rect, L"width", D2D1_SVG_ATTRIBUTE_STRING_TYPE_SVG, &length);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ok(length == 2, "Got unexpected length %u.\n", length);
+    hr = ID2D1SvgElement_GetAttributeValueString(rect, L"width", D2D1_SVG_ATTRIBUTE_STRING_TYPE_SVG,
+            buffer, ARRAY_SIZE(buffer));
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ok(!wcscmp(buffer, L"10"), "Got unexpected width %s.\n", debugstr_w(buffer));
+    hr = ID2D1SvgElement_GetAttributeValuePod(rect, L"height", D2D1_SVG_ATTRIBUTE_POD_TYPE_FLOAT, &value, sizeof(value));
+    ok(FAILED(hr), "Got unexpected hr %#lx.\n", hr);
+
+    value = 0.5f;
+    hr = ID2D1SvgElement_SetAttributeValuePod(rect, L"opacity", D2D1_SVG_ATTRIBUTE_POD_TYPE_FLOAT, &value, sizeof(value));
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    value = 0.0f;
+    hr = ID2D1SvgElement_GetAttributeValuePod(rect, L"opacity", D2D1_SVG_ATTRIBUTE_POD_TYPE_FLOAT, &value, sizeof(value));
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ok(value == 0.5f, "Got unexpected opacity %.8e.\n", value);
+    hr = ID2D1SvgElement_SetAttributeValuePod(rect, L"opacity", D2D1_SVG_ATTRIBUTE_POD_TYPE_FLOAT, &value, 1);
+    ok(hr == E_INVALIDARG, "Got unexpected hr %#lx.\n", hr);
+    hr = ID2D1SvgElement_GetAttributeValuePod(rect, L"opacity", D2D1_SVG_ATTRIBUTE_POD_TYPE_FLOAT, &value, 1);
+    ok(hr == E_INVALIDARG, "Got unexpected hr %#lx.\n", hr);
+
+    hr = ID2D1SvgElement_SetAttributeValueString(rect, L"transform", D2D1_SVG_ATTRIBUTE_STRING_TYPE_SVG, L"translate(3 4)");
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    memset(&matrix, 0, sizeof(matrix));
+    hr = ID2D1SvgElement_GetAttributeValuePod(rect, L"transform", D2D1_SVG_ATTRIBUTE_POD_TYPE_MATRIX, &matrix, sizeof(matrix));
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ok(matrix._11 == 1.0f && matrix._12 == 0.0f && matrix._21 == 0.0f && matrix._22 == 1.0f
+            && matrix._31 == 3.0f && matrix._32 == 4.0f,
+            "Got unexpected matrix {%.8e, %.8e, %.8e, %.8e, %.8e, %.8e}.\n",
+            matrix._11, matrix._12, matrix._21, matrix._22, matrix._31, matrix._32);
+
+    hr = ID2D1SvgElement_SetAttributeValueString(root, L"viewBox", D2D1_SVG_ATTRIBUTE_STRING_TYPE_SVG, L"0 0 8 4");
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    memset(&viewbox, 0, sizeof(viewbox));
+    hr = ID2D1SvgElement_GetAttributeValuePod(root, L"viewBox", D2D1_SVG_ATTRIBUTE_POD_TYPE_VIEWBOX, &viewbox, sizeof(viewbox));
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ok(viewbox.x == 0.0f && viewbox.y == 0.0f && viewbox.width == 8.0f && viewbox.height == 4.0f,
+            "Got unexpected viewBox {%.8e, %.8e, %.8e, %.8e}.\n", viewbox.x, viewbox.y, viewbox.width, viewbox.height);
+
+    length = ID2D1SvgElement_GetSpecifiedAttributeCount(rect);
+    ok(length == 3, "Got unexpected attribute count %u.\n", length);
+    hr = ID2D1SvgElement_RemoveAttribute(rect, L"opacity");
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    length = ID2D1SvgElement_GetSpecifiedAttributeCount(rect);
+    ok(length == 2, "Got unexpected attribute count %u.\n", length);
+
+    /* Lookup by id. */
+    hr = ID2D1SvgElement_SetAttributeValueString(rect, L"id", D2D1_SVG_ATTRIBUTE_STRING_TYPE_ID, L"r1");
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    element = NULL;
+    hr = ID2D1SvgDocument_FindElementById(document, L"r1", &element);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ok(element == rect, "Got unexpected element %p, expected %p.\n", element, rect);
+    if (hr == S_OK && element) ID2D1SvgElement_Release(element);
+    element = (void *)0xdeadbeef;
+    hr = ID2D1SvgDocument_FindElementById(document, L"nope", &element);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ok(!element, "Got unexpected element %p.\n", element);
+
+    /* Text content. */
+    hr = ID2D1SvgElement_CreateChild(root, L"title", &title);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    hr = ID2D1SvgElement_SetTextValue(title, L"abc", 3);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    length = ID2D1SvgElement_GetTextValueLength(title);
+    ok(length == 3, "Got unexpected text length %u.\n", length);
+    memset(buffer, 0, sizeof(buffer));
+    hr = ID2D1SvgElement_GetTextValue(title, buffer, ARRAY_SIZE(buffer));
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    ok(!wcscmp(buffer, L"abc"), "Got unexpected text %s.\n", debugstr_w(buffer));
+    ID2D1SvgElement_Release(title);
+
+    /* Deserialized subtrees are not attached to the document tree. */
+    stream = create_svg_stream("<g><rect width='1' height='1'/></g>");
+    hr = ID2D1SvgDocument_Deserialize(document, stream, &element);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    IStream_Release(stream);
+    if (hr == S_OK)
+    {
+        check_svg_tag_name(element, L"g");
+        ID2D1SvgElement_GetParent(element, &child);
+        ok(!child, "Got unexpected parent %p.\n", child);
+        ID2D1SvgElement_GetFirstChild(element, &child);
+        ID2D1SvgElement_GetLastChild(element, &child2);
+        ok(child && child == child2, "Got unexpected children %p, %p.\n", child, child2);
+        if (child) check_svg_tag_name(child, L"rect");
+        if (child) ID2D1SvgElement_Release(child);
+        if (child2) ID2D1SvgElement_Release(child2);
+        ID2D1SvgElement_Release(element);
+    }
+
+    ID2D1SvgElement_Release(circle);
+    ID2D1SvgElement_Release(rect);
+    ID2D1SvgElement_Release(root);
+    ref = ID2D1SvgDocument_Release(document);
+    ok(!ref, "Document has %lu references left.\n", ref);
+
+    /* Parsing. */
+    stream = create_svg_stream(two_rects_xml);
+    set_size_f(&size, 4.0f, 4.0f);
+    hr = ID2D1DeviceContext5_CreateSvgDocument(context, stream, size, &document);
+    ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+    IStream_Release(stream);
+    if (hr == S_OK)
+    {
+        ID2D1SvgDocument_GetRoot(document, &root);
+        ID2D1SvgElement_GetFirstChild(root, &child);
+        ID2D1SvgElement_GetLastChild(root, &child2);
+        ok(child && child2 && child != child2, "Got unexpected children %p, %p.\n", child, child2);
+        hr = ID2D1SvgElement_GetNextChild(root, child, &element);
+        ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+        ok(element == child2, "Got unexpected next child %p, expected %p.\n", element, child2);
+        if (hr == S_OK && element) ID2D1SvgElement_Release(element);
+        if (child) ID2D1SvgElement_Release(child);
+        if (child2) ID2D1SvgElement_Release(child2);
+
+        /* Stretch the document over the whole target. */
+        ID2D1SvgElement_RemoveAttribute(root, L"width");
+        ID2D1SvgElement_RemoveAttribute(root, L"height");
+        hr = ID2D1SvgElement_SetAttributeValueString(root, L"viewBox", D2D1_SVG_ATTRIBUTE_STRING_TYPE_SVG, L"0 0 4 4");
+        ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+        hr = ID2D1SvgDocument_SetViewportSize(document, ID2D1DeviceContext5_GetSize(context));
+        ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+        check_svg_drawing(&ctx, context, document, two_rects_colours);
+        ID2D1SvgElement_Release(root);
+        ID2D1SvgDocument_Release(document);
+    }
+
+    stream = create_svg_stream("<svg><rect></svg>");
+    document = (void *)0xdeadbeef;
+    hr = ID2D1DeviceContext5_CreateSvgDocument(context, stream, size, &document);
+    ok(FAILED(hr), "Got unexpected hr %#lx.\n", hr);
+    ok(!document, "Got unexpected document %p.\n", document);
+    if (SUCCEEDED(hr)) ID2D1SvgDocument_Release(document);
+    IStream_Release(stream);
+
+    stream = create_svg_stream("<g/>");
+    hr = ID2D1DeviceContext5_CreateSvgDocument(context, stream, size, &document);
+    ok(FAILED(hr), "Got unexpected hr %#lx.\n", hr);
+    if (SUCCEEDED(hr)) ID2D1SvgDocument_Release(document);
+    IStream_Release(stream);
+
+    /* Drawing. */
+    for (i = 0; i < ARRAY_SIZE(drawing_tests); ++i)
+    {
+        winetest_push_context("Test %u", i);
+        stream = create_svg_stream(drawing_tests[i].xml);
+        hr = ID2D1DeviceContext5_CreateSvgDocument(context, stream, ID2D1DeviceContext5_GetSize(context), &document);
+        ok(hr == S_OK, "Got unexpected hr %#lx.\n", hr);
+        IStream_Release(stream);
+        if (hr == S_OK)
+        {
+            check_svg_drawing(&ctx, context, document, drawing_tests[i].colours);
+            ID2D1SvgDocument_Release(document);
+        }
+        winetest_pop_context();
+    }
+
+    ID2D1DeviceContext5_Release(context);
+    release_test_context(&ctx);
+}
+
 START_TEST(d2d1)
 {
     HMODULE d2d1_dll = GetModuleHandleA("d2d1.dll");
@@ -17622,6 +17951,7 @@ START_TEST(d2d1)
     queue_test(test_create_device_context);
     queue_test(test_bitmap_surface);
     queue_test(test_device_context);
+    queue_test(test_svg_document);
     queue_d3d10_test(test_invert_matrix);
     queue_d3d10_test(test_skew_matrix);
     queue_test(test_command_list);

@@ -879,6 +879,10 @@ struct d2d_command_list
     IUnknown **objects;
 };
 
+HRESULT d2d_svg_document_create(ID2D1Factory *factory, IStream *stream, D2D1_SIZE_F viewport_size,
+        ID2D1SvgDocument **document);
+void d2d_svg_document_draw(ID2D1DeviceContext6 *context, ID2D1SvgDocument *document);
+
 HRESULT d2d_command_list_create(ID2D1Factory *factory, struct d2d_command_list **command_list);
 struct d2d_command_list *unsafe_impl_from_ID2D1CommandList(ID2D1CommandList *iface);
 void d2d_command_list_begin_draw(struct d2d_command_list *command_list, const struct d2d_device_context *context);

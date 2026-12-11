@@ -18,5 +18,6 @@ SOURCES = \
 	mesh.c \
 	state_block.c \
 	stroke.c \
+	svg.c \
 	version.rc \
 	wic_render_target.c
