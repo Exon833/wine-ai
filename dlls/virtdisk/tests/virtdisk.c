@@ -44,6 +44,11 @@ static void test_GetStorageDependencyInformation(void)
     ret = pGetStorageDependencyInformation(handle, GET_STORAGE_DEPENDENCY_FLAG_DISK_HANDLE, size, NULL, 0);
     ok(ret == ERROR_INVALID_PARAMETER, "Expected ERROR_INVALID_PARAMETER, got %ld\n", ret);
 
+    /* An ordinary volume is not backed by a virtual disk. */
+    info->Version = STORAGE_DEPENDENCY_INFO_VERSION_2;
+    ret = pGetStorageDependencyInformation(handle, GET_STORAGE_DEPENDENCY_FLAG_HOST_VOLUMES, size, info, &size);
+    ok(ret == ERROR_VIRTDISK_NOT_VIRTUAL_DISK, "Expected ERROR_VIRTDISK_NOT_VIRTUAL_DISK, got %#lx\n", ret);
+
     free(info);
     CloseHandle(handle);
 }

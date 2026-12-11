@@ -40,6 +40,10 @@ DWORD WINAPI GetStorageDependencyInformation(HANDLE obj, GET_STORAGE_DEPENDENCY_
     if (size < temp_size)
         return ERROR_INSUFFICIENT_BUFFER;
 
+    /* Wine has no virtual disks: nothing hosts a volume, and nothing is hosted by one. */
+    if (flags & GET_STORAGE_DEPENDENCY_FLAG_HOST_VOLUMES)
+        return ERROR_VIRTDISK_NOT_VIRTUAL_DISK;
+
     info->NumberEntries = 0;
 
     return ERROR_SUCCESS;
