@@ -67,6 +67,14 @@ static void test_licence_store(void)
     ok(hr == SL_E_INVALID_LICENSE, "got hr %#lx\n", hr);
     hr = SLConsumeRight(handle, &test_app, NULL, NULL, NULL);
     ok(hr == SL_E_PRODUCT_SKU_NOT_INSTALLED, "got hr %#lx\n", hr);
+    hr = SLGetLicensingStatusInformation(handle, NULL, NULL, NULL, &count, &status);
+    ok(hr == SL_E_RIGHT_NOT_CONSUMED, "got hr %#lx\n", hr);
+
+    hr = SLGetServiceInformation(handle, L"ActivePlugins", &type, &size, &data);
+    ok(hr == S_OK, "got hr %#lx\n", hr);
+    ok(type == SL_DATA_MULTI_SZ && size >= 2 * sizeof(WCHAR) && !((WCHAR *)data)[size / sizeof(WCHAR) - 1]
+       && !((WCHAR *)data)[size / sizeof(WCHAR) - 2], "got type %u, size %u\n", type, size);
+    LocalFree(data);
 
     hr = SLInstallLicense(handle, sizeof(test_licence_text) - 1, (const BYTE *)test_licence_text, &file_id);
     /* Windows only accepts signed licences, from administrators */
@@ -119,6 +127,12 @@ static void test_licence_store(void)
     LocalFree(status);
     hr = SLConsumeRight(handle, &test_app, NULL, NULL, NULL);
     ok(hr == SL_E_RIGHT_NOT_GRANTED, "got hr %#lx\n", hr);
+    /* the previous consumption result lists the SKUs that were evaluated */
+    hr = SLGetLicensingStatusInformation(handle, NULL, NULL, NULL, &count, &status);
+    ok(hr == S_OK, "got hr %#lx\n", hr);
+    ok(count == 1 && IsEqualGUID(&status->SkuId, &test_sku) && status->eStatus == SL_LICENSING_STATUS_UNLICENSED,
+       "got %u statuses, status %u\n", count, count ? status->eStatus : 0);
+    LocalFree(status);
 
     hr = SLGetInstalledProductKeyIds(handle, &test_sku, &count, &ids);
     ok(hr == S_OK && !count && !ids, "got hr %#lx, %u ids\n", hr, count);

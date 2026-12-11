@@ -321,9 +321,19 @@ static HRESULT clear_value(SLDATATYPE *type, UINT *size, BYTE **data, HRESULT hr
     return hr;
 }
 
+/* an SLOpen handle remembers its last SLConsumeRight call */
+struct sl_context
+{
+    BOOL consumed;
+    SLID app;
+    SLID product;
+    BOOL has_product;
+};
+
 HRESULT WINAPI SLGetLicensingStatusInformation(HSLC handle, const SLID *app, const SLID *product,
                                                LPCWSTR name, UINT *count, SL_LICENSING_STATUS **status)
 {
+    struct sl_context *context = handle;
     SLID *skus;
     HRESULT hr;
     UINT i;
@@ -331,7 +341,13 @@ HRESULT WINAPI SLGetLicensingStatusInformation(HSLC handle, const SLID *app, con
     TRACE("(%p %s %s %s %p %p)\n", handle, debugstr_guid(app), debugstr_guid(product), debugstr_w(name), count, status);
 
     if (!count || !status) return E_INVALIDARG;
-    if (!app && !product) return SL_E_RIGHT_NOT_CONSUMED; /* no right is ever consumed */
+    if (!app && !product)
+    {
+        /* the result of the previous consumption: the statuses of the SKUs it evaluated */
+        if (!context || !context->consumed) return SL_E_RIGHT_NOT_CONSUMED;
+        app = &context->app;
+        if (context->has_product) product = &context->product;
+    }
 
     EnterCriticalSection(&store_section);
     hr = collect_skus(app, product, count, &skus);
@@ -354,19 +370,22 @@ HRESULT WINAPI SLGetLicensingStatusInformation(HSLC handle, const SLID *app, con
 
 HRESULT WINAPI SLConsumeRight(HSLC handle, const SLID *app, const SLID *product, PCWSTR right, PVOID reserved)
 {
+    struct sl_context *context = handle;
     UINT count;
     SLID *skus;
     HRESULT hr;
 
     TRACE("(%p %s %s %s %p)\n", handle, debugstr_guid(app), debugstr_guid(product), debugstr_w(right), reserved);
 
-    if (!app) return E_INVALIDARG;
+    if (!handle || !app) return E_INVALIDARG;
+    context->app = *app;
+    if ((context->has_product = !!product)) context->product = *product;
     EnterCriticalSection(&store_section);
     hr = collect_skus(app, product, &count, &skus);
     LeaveCriticalSection(&store_section);
     if (FAILED(hr)) return hr;
     LocalFree(skus);
-    if (!count) return SL_E_PRODUCT_SKU_NOT_INSTALLED;
+    if (!(context->consumed = count > 0)) return SL_E_PRODUCT_SKU_NOT_INSTALLED;
     FIXME("no product keys, right not granted\n");
     return SL_E_RIGHT_NOT_GRANTED;
 }
@@ -378,8 +397,7 @@ HRESULT WINAPI SLOpen(HSLC *handle)
     if (!handle)
         return E_INVALIDARG;
 
-    *handle = (HSLC)0xdeadbeef;
-
+    if (!(*handle = calloc(1, sizeof(struct sl_context)))) return E_OUTOFMEMORY;
     return S_OK;
 }
 
@@ -387,6 +405,7 @@ HRESULT WINAPI SLClose(HSLC handle)
 {
     TRACE("(%p)\n", handle );
 
+    free(handle);
     return S_OK;
 }
 
@@ -607,6 +626,14 @@ HRESULT WINAPI SLGetServiceInformation(HSLC handle, PCWSTR value_name, SLDATATYP
 
     if (!value_name || !size || !data) return E_INVALIDARG;
     clear_value(type, size, data, S_OK);
+    if (!wcscmp(value_name, L"ActivePlugins"))
+    {
+        /* the paths of the loaded plug-in DLLs; this service is built in and loads none */
+        if (!(*data = LocalAlloc(LMEM_FIXED | LMEM_ZEROINIT, 2 * sizeof(WCHAR)))) return E_OUTOFMEMORY;
+        if (type) *type = SL_DATA_MULTI_SZ;
+        *size = 2 * sizeof(WCHAR);
+        return S_OK;
+    }
     if (wcscmp(value_name, L"Version"))
     {
         FIXME("unsupported value %s\n", debugstr_w(value_name));
