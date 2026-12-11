@@ -2995,9 +2995,19 @@ BOOL WINAPI TpSetPoolMinThreads( TP_POOL *pool, DWORD minimum )
  */
 VOID WINAPI TpSetTimer( TP_TIMER *timer, LARGE_INTEGER *timeout, LONG period, LONG window_length )
 {
+    TpSetTimerEx( timer, timeout, period, window_length );
+}
+
+/***********************************************************************
+ *           TpSetTimerEx    (NTDLL.@)
+ *
+ * Returns whether a pending expiration of the timer was cancelled.
+ */
+BOOL WINAPI TpSetTimerEx( TP_TIMER *timer, LARGE_INTEGER *timeout, LONG period, LONG window_length )
+{
     struct threadpool_object *this = impl_from_TP_TIMER( timer );
     struct threadpool_object *other_timer;
-    BOOL submit_timer = FALSE;
+    BOOL submit_timer = FALSE, was_pending;
     ULONGLONG timestamp;
 
     TRACE( "%p %p %lu %lu\n", timer, timeout, period, window_length );
@@ -3033,7 +3043,8 @@ VOID WINAPI TpSetTimer( TP_TIMER *timer, LARGE_INTEGER *timeout, LONG period, LO
     }
 
     /* First remove existing timeout. */
-    if (this->u.timer.timer_pending)
+    was_pending = this->u.timer.timer_pending;
+    if (was_pending)
     {
         list_remove( &this->u.timer.timer_entry );
         this->u.timer.timer_pending = FALSE;
@@ -3066,6 +3077,7 @@ VOID WINAPI TpSetTimer( TP_TIMER *timer, LARGE_INTEGER *timeout, LONG period, LO
 
     if (submit_timer)
        tp_object_submit( this, FALSE );
+    return was_pending;
 }
 
 /***********************************************************************
