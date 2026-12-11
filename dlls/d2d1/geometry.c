@@ -3359,11 +3359,34 @@ static void STDMETHODCALLTYPE d2d_geometry_sink_AddQuadraticBeziers(ID2D1Geometr
     geometry->u.path.segment_count += bezier_count;
 }
 
+/* Maps a point of the unit circle onto the arc's rotated, scaled and translated ellipse. */
+static D2D1_POINT_2F d2d_arc_ellipse_point(const D2D1_POINT_2F *centre, float radius_x, float radius_y,
+        float cos_rotation, float sin_rotation, float unit_x, float unit_y)
+{
+    D2D1_POINT_2F point;
+
+    point.x = centre->x + radius_x * cos_rotation * unit_x - radius_y * sin_rotation * unit_y;
+    point.y = centre->y + radius_x * sin_rotation * unit_x + radius_y * cos_rotation * unit_y;
+    return point;
+}
+
+/* Converts the arc to cubic Béziers, using the endpoint to centre conversion of the SVG 1.1 specification
+ * (appendix F.6.5) and one Bézier per quarter turn at most. */
 static void STDMETHODCALLTYPE d2d_geometry_sink_AddArc(ID2D1GeometrySink *iface, const D2D1_ARC_SEGMENT *arc)
 {
     struct d2d_geometry *geometry = impl_from_ID2D1GeometrySink(iface);
+    float radius_x = fabsf(arc->size.width), radius_y = fabsf(arc->size.height);
+    float rotation = arc->rotationAngle * (float)M_PI / 180.0f;
+    float cos_rotation = cosf(rotation), sin_rotation = sinf(rotation);
+    float half_dx, half_dy, start_x, start_y, scale, numerator, denominator, coefficient;
+    float centre_x, centre_y, start_angle, sweep_angle, segment_angle, handle_length;
+    BOOL clockwise = arc->sweepDirection == D2D1_SWEEP_DIRECTION_CLOCKWISE;
+    const struct d2d_figure *figure;
+    D2D1_POINT_2F start, centre;
+    D2D1_BEZIER_SEGMENT bezier;
+    unsigned int segment_count, i;
 
-    FIXME("iface %p, arc %p stub!\n", iface, arc);
+    TRACE("iface %p, arc %p.\n", iface, arc);
 
     if (geometry->u.path.state != D2D_GEOMETRY_STATE_FIGURE)
     {
@@ -3371,13 +3394,62 @@ static void STDMETHODCALLTYPE d2d_geometry_sink_AddArc(ID2D1GeometrySink *iface,
         return;
     }
 
-    if (!d2d_figure_add_vertex(&geometry->u.path.figures[geometry->u.path.figure_count - 1], arc->point))
+    figure = &geometry->u.path.figures[geometry->u.path.figure_count - 1];
+    start = figure->vertices[figure->vertex_count - 1];
+    if (start.x == arc->point.x && start.y == arc->point.y)
+        return;
+    if (radius_x == 0.0f || radius_y == 0.0f)
     {
-        ERR("Failed to add vertex.\n");
+        ID2D1GeometrySink_AddLine(iface, arc->point);
         return;
     }
 
-    ++geometry->u.path.segment_count;
+    /* The start point in the coordinate system of the unrotated ellipse, relative to the chord's middle. */
+    half_dx = (start.x - arc->point.x) / 2.0f;
+    half_dy = (start.y - arc->point.y) / 2.0f;
+    start_x = cos_rotation * half_dx + sin_rotation * half_dy;
+    start_y = -sin_rotation * half_dx + cos_rotation * half_dy;
+
+    /* Radii too small to reach the end point are scaled up uniformly. */
+    if ((scale = start_x * start_x / (radius_x * radius_x) + start_y * start_y / (radius_y * radius_y)) > 1.0f)
+    {
+        radius_x *= sqrtf(scale);
+        radius_y *= sqrtf(scale);
+    }
+
+    numerator = radius_x * radius_x * radius_y * radius_y
+            - radius_x * radius_x * start_y * start_y - radius_y * radius_y * start_x * start_x;
+    denominator = radius_x * radius_x * start_y * start_y + radius_y * radius_y * start_x * start_x;
+    coefficient = sqrtf(max(0.0f, numerator / denominator));
+    if ((arc->arcSize == D2D1_ARC_SIZE_LARGE) == clockwise)
+        coefficient = -coefficient;
+    centre_x = coefficient * radius_x * start_y / radius_y;
+    centre_y = -coefficient * radius_y * start_x / radius_x;
+    centre.x = cos_rotation * centre_x - sin_rotation * centre_y + (start.x + arc->point.x) / 2.0f;
+    centre.y = sin_rotation * centre_x + cos_rotation * centre_y + (start.y + arc->point.y) / 2.0f;
+
+    start_angle = atan2f((start_y - centre_y) / radius_y, (start_x - centre_x) / radius_x);
+    sweep_angle = atan2f((-start_y - centre_y) / radius_y, (-start_x - centre_x) / radius_x) - start_angle;
+    if (clockwise && sweep_angle < 0.0f)
+        sweep_angle += 2.0f * (float)M_PI;
+    else if (!clockwise && sweep_angle > 0.0f)
+        sweep_angle -= 2.0f * (float)M_PI;
+
+    segment_count = max(1, (unsigned int)ceilf(fabsf(sweep_angle) / ((float)M_PI / 2.0f) - 0.001f));
+    segment_angle = sweep_angle / segment_count;
+    handle_length = 4.0f / 3.0f * tanf(segment_angle / 4.0f);
+    for (i = 0; i < segment_count; ++i)
+    {
+        float angle0 = start_angle + i * segment_angle, angle1 = angle0 + segment_angle;
+
+        bezier.point1 = d2d_arc_ellipse_point(&centre, radius_x, radius_y, cos_rotation, sin_rotation,
+                cosf(angle0) - handle_length * sinf(angle0), sinf(angle0) + handle_length * cosf(angle0));
+        bezier.point2 = d2d_arc_ellipse_point(&centre, radius_x, radius_y, cos_rotation, sin_rotation,
+                cosf(angle1) + handle_length * sinf(angle1), sinf(angle1) - handle_length * cosf(angle1));
+        bezier.point3 = i == segment_count - 1 ? arc->point : d2d_arc_ellipse_point(&centre,
+                radius_x, radius_y, cos_rotation, sin_rotation, cosf(angle1), sinf(angle1));
+        ID2D1GeometrySink_AddBezier(iface, &bezier);
+    }
 }
 
 static const struct ID2D1GeometrySinkVtbl d2d_geometry_sink_vtbl =
