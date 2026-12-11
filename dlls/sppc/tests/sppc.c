@@ -52,6 +52,7 @@ static void test_licence_store(void)
     UINT count, size;
     BYTE *data;
     HSLC handle;
+    HSLP policies;
     HRESULT hr;
 
     hr = SLOpen(&handle);
@@ -115,6 +116,15 @@ static void test_licence_store(void)
     LocalFree(status);
     hr = SLConsumeRight(handle, &test_app, NULL, NULL, NULL);
     ok(hr == SL_E_RIGHT_NOT_GRANTED, "got hr %#lx\n", hr);
+
+    hr = SLGetInstalledProductKeyIds(handle, &test_sku, &count, &ids);
+    ok(hr == S_OK && !count && !ids, "got hr %#lx, %u ids\n", hr, count);
+    hr = SLLoadApplicationPolicies(&test_app, &test_sku, 0, &policies);
+    ok(hr == S_OK && policies, "got hr %#lx\n", hr);
+    hr = SLGetApplicationPolicy(policies, L"Kernel-ExpirationDate", &type, &size, &data);
+    ok(hr == SL_E_VALUE_NOT_FOUND, "got hr %#lx\n", hr);
+    hr = SLUnloadApplicationPolicies(policies, 0);
+    ok(hr == S_OK, "got hr %#lx\n", hr);
 
     hr = SLUninstallLicense(handle, &file_id);
     ok(hr == S_OK, "got hr %#lx\n", hr);

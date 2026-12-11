@@ -626,6 +626,51 @@ HRESULT WINAPI SLGetPolicyInformation(HSLC handle, PCWSTR value_name, SLDATATYPE
     return clear_value(type, size, data, SL_E_VALUE_NOT_FOUND);
 }
 
+/* the policies of a product are those of its consumed licence, so there are none to load */
+HRESULT WINAPI SLLoadApplicationPolicies(const SLID *app, const SLID *product, DWORD flags, HSLP *context)
+{
+    static const char policy_context;
+
+    FIXME("(%s %s %#lx %p) no policies\n", debugstr_guid(app), debugstr_guid(product), flags, context);
+
+    if (!app || !context) return E_INVALIDARG;
+    *context = (HSLP)&policy_context;
+    return S_OK;
+}
+
+HRESULT WINAPI SLUnloadApplicationPolicies(HSLP context, DWORD flags)
+{
+    TRACE("(%p %#lx)\n", context, flags);
+    return S_OK;
+}
+
+HRESULT WINAPI SLGetApplicationPolicy(HSLP context, PCWSTR name, SLDATATYPE *type, UINT *size, PBYTE *data)
+{
+    TRACE("(%p %s %p %p %p)\n", context, debugstr_w(name), type, size, data);
+
+    if (!context || !name || !size || !data) return E_INVALIDARG;
+    return clear_value(type, size, data, SL_E_VALUE_NOT_FOUND);
+}
+
+/* product keys are never installed */
+HRESULT WINAPI SLGetInstalledProductKeyIds(HSLC handle, const SLID *product, UINT *count, SLID **ids)
+{
+    TRACE("(%p %s %p %p)\n", handle, debugstr_guid(product), count, ids);
+
+    if (!product || !count || !ids) return E_INVALIDARG;
+    *count = 0;
+    *ids = NULL;
+    return S_OK;
+}
+
+HRESULT WINAPI SLGetPKeyInformation(HSLC handle, const SLID *pkey, PCWSTR name, SLDATATYPE *type, UINT *size, PBYTE *data)
+{
+    TRACE("(%p %s %s %p %p %p)\n", handle, debugstr_guid(pkey), debugstr_w(name), type, size, data);
+
+    if (!pkey || !name || !size || !data) return E_INVALIDARG;
+    return clear_value(type, size, data, SL_E_PKEY_NOT_INSTALLED);
+}
+
 HRESULT WINAPI SLGetPolicyInformationDWORD(HSLC handle, PCWSTR value_name, DWORD *value)
 {
     TRACE("(%p %s %p)\n", handle, debugstr_w(value_name), value);

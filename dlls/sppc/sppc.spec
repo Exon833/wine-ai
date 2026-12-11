@@ -30,17 +30,17 @@
 @ stub SLGenerateOfflineInstallationIdEx
 @ stub SLGetActiveLicenseInfo
 @ stdcall SLGetApplicationInformation(ptr ptr wstr ptr ptr ptr)
-@ stub SLGetApplicationPolicy
+@ stdcall SLGetApplicationPolicy(ptr wstr ptr ptr ptr)
 @ stub SLGetAuthenticationResult
 @ stub SLGetEncryptedPIDEx
 @ stdcall SLGetGenuineInformation(ptr wstr ptr ptr ptr)
-@ stub SLGetInstalledProductKeyIds
+@ stdcall SLGetInstalledProductKeyIds(ptr ptr ptr ptr)
 @ stdcall SLGetLicense(ptr ptr ptr ptr)
 @ stdcall SLGetLicenseFileId(ptr long ptr ptr)
 @ stdcall SLGetLicenseInformation(ptr ptr wstr ptr ptr ptr)
 @ stdcall SLGetLicensingStatusInformation(ptr ptr ptr wstr ptr ptr)
 @ stub SLGetPKeyId
-@ stub SLGetPKeyInformation
+@ stdcall SLGetPKeyInformation(ptr ptr wstr ptr ptr ptr)
 @ stdcall SLGetPolicyInformation(ptr wstr ptr ptr ptr)
 @ stdcall SLGetPolicyInformationDWORD(ptr wstr ptr)
 @ stdcall SLGetProductSkuInformation(ptr ptr wstr ptr ptr ptr)
@@ -50,7 +50,7 @@
 @ stdcall SLInstallProofOfPurchase(ptr wstr wstr long ptr ptr)
 @ stub SLInstallProofOfPurchaseEx
 @ stub SLIsGenuineLocalEx
-@ stub SLLoadApplicationPolicies
+@ stdcall SLLoadApplicationPolicies(ptr ptr long ptr)
 @ stdcall SLOpen(ptr)
 @ stdcall SLPersistApplicationPolicies(ptr ptr long)
 @ stub SLPersistRTSPayloadOverride
@@ -62,6 +62,6 @@
 @ stub SLSetGenuineInformation
 @ stdcall SLUninstallLicense(ptr ptr)
 @ stub SLUninstallProofOfPurchase
-@ stub SLUnloadApplicationPolicies
+@ stdcall SLUnloadApplicationPolicies(ptr long)
 @ stub SLUnregisterEvent
 @ stub SLUnregisterPlugin
