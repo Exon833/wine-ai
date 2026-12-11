@@ -1,15 +1,15 @@
 # Rules 15/16: ./configure, make and make install must always succeed.
-# Builds the way the AUR package and the local dev build do (WoW64, PE parts with clang),
-# but with tests enabled: the local builds use --disable-tests and never compile them.
+# Builds the way the AUR package and the local dev build do (Arch, WoW64, PE parts with
+# clang), but with tests enabled: the local builds use --disable-tests and never compile them.
 name: Build
 
 on:
   push:
     branches: [stable]
-    paths-ignore: ['**.md', 'graphify-out/**', 'packaging/**', '.claude/**']
+    paths-ignore: ['**.md', 'graphify-out/**', '.claude/**']
   pull_request:
     branches: [stable]
-    paths-ignore: ['**.md', 'graphify-out/**', 'packaging/**', '.claude/**']
+    paths-ignore: ['**.md', 'graphify-out/**', '.claude/**']
   workflow_dispatch:
 
 permissions:
@@ -24,31 +24,29 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
+    # Ubuntu 24.04's clang 18 segfaults on kernel32/tests/virtual.c; Arch matches the package
+    container: archlinux:base-devel
+    defaults:
+      run:
+        shell: bash
     env:
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_COMPILERCHECK: content
       CCACHE_MAXSIZE: 2G
       # no debug info: smaller build tree and cache, CI never debugs the binaries
       CFLAGS: -O2 -pipe
       CROSSCFLAGS: -O2 -pipe
     steps:
+      - name: Install git
+        run: pacman -Syu --noconfirm --needed git
+
       - uses: actions/checkout@v7
 
-      - name: Install build dependencies
+      - name: Install the AUR package's dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            bison ccache clang flex gcc gettext lld llvm xvfb \
-            libasound2-dev libavcodec-dev libavformat-dev libavutil-dev libcups2-dev \
-            libdbus-1-dev libfontconfig-dev libfreetype-dev libgl1-mesa-dev libgnutls28-dev \
-            libgphoto2-dev libgstreamer-plugins-base1.0-dev libgstreamer1.0-dev libkrb5-dev \
-            libpcap-dev libpcsclite-dev libpulse-dev libsane-dev libsdl2-dev libswresample-dev \
-            libswscale-dev libudev-dev libunwind-dev libusb-1.0-0-dev libv4l-dev libvulkan-dev \
-            libwayland-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxi-dev \
-            libxinerama-dev libxkbcommon-dev libxkbregistry-dev libxrandr-dev libxrender-dev \
-            libxxf86vm-dev ocl-icd-opencl-dev samba-dev unixodbc-dev libxfixes-dev \
-            libxkbfile-dev libcapi20-dev
+          source packaging/aur/wine-ai-git/PKGBUILD
+          pacman -S --noconfirm --needed ccache xorg-server-xvfb "${depends[@]}" "${makedepends[@]}"
+          echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$PWD" >> "$GITHUB_ENV"
 
       - uses: actions/cache@v6
         with:
@@ -85,4 +83,4 @@ jobs:
 
       - name: ccache and disk usage
         if: always()
-        run: ccache -s && df -h / /mnt
+        run: ccache -s; df -h / .
