@@ -1330,3 +1330,26 @@ EXCEPTION_DISPOSITION WINAPI __C_specific_handler( EXCEPTION_RECORD *rec, void *
 }
 
 #endif /* __x86_64__ */
+
+#if _MSVCR_VER >= 140 && !defined(__i386__)
+
+/*********************************************************************
+ *		__C_specific_handler_noexcept (UCRTBASE.@)
+ *
+ * __C_specific_handler for noexcept functions: a C++ exception must not leave them.
+ */
+EXCEPTION_DISPOSITION WINAPI __C_specific_handler_noexcept( EXCEPTION_RECORD *rec, void *frame,
+                                                            CONTEXT *context, DISPATCHER_CONTEXT *dispatch )
+{
+    EXCEPTION_DISPOSITION ret = __C_specific_handler( rec, frame, context, dispatch );
+
+    if (ret == ExceptionContinueSearch && rec->ExceptionCode == CXX_EXCEPTION &&
+        !(rec->ExceptionFlags & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND)))
+    {
+        ERR( "noexcept function propagating exception\n" );
+        terminate();
+    }
+    return ret;
+}
+
+#endif
