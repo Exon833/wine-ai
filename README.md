@@ -86,7 +86,7 @@ graphify query "Which files implement the ASIO driver?"
 The map is refreshed from time to time; the report names the commit it was built from.
 
 ### Versions and licence
-Versions are set by the maintainer and follow `<Wine stable version>.<feature release>.<bug-fix release>`, e.g. 11.0.0.0.
+Versions are set by the maintainer and follow `<Wine stable major version>.<feature release>.<bug-fix release>`, e.g. 11.0.0 on Wine 11.0.
 New Wine stable releases are merged in as they come out.
 Same licence as Wine: LGPL-2.1-or-later (see `LICENSE`).
 
