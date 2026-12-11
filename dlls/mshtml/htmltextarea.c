@@ -393,6 +393,33 @@ static HRESULT WINAPI HTMLTextAreaElement_private_checkValidity(IWineHTMLTextAre
     return E_NOTIMPL;
 }
 
+static HRESULT WINAPI HTMLTextAreaElement_private_put_placeholder(IWineHTMLTextAreaPrivate *iface, BSTR v)
+{
+    HTMLTextAreaElement *This = impl_from_IWineHTMLTextAreaPrivateVtbl(iface);
+    nsAString placeholder_str;
+    nsresult nsres;
+
+    TRACE("(%p)->(%s)\n", This, debugstr_w(v));
+
+    nsAString_InitDepend(&placeholder_str, v);
+    nsres = nsIDOMHTMLTextAreaElement_SetPlaceholder(This->nstextarea, &placeholder_str);
+    nsAString_Finish(&placeholder_str);
+    return map_nsresult(nsres);
+}
+
+static HRESULT WINAPI HTMLTextAreaElement_private_get_placeholder(IWineHTMLTextAreaPrivate *iface, BSTR *ret)
+{
+    HTMLTextAreaElement *This = impl_from_IWineHTMLTextAreaPrivateVtbl(iface);
+    nsAString placeholder_str;
+    nsresult nsres;
+
+    TRACE("(%p)->(%p)\n", This, ret);
+
+    nsAString_Init(&placeholder_str, NULL);
+    nsres = nsIDOMHTMLTextAreaElement_GetPlaceholder(This->nstextarea, &placeholder_str);
+    return return_nsstr(nsres, &placeholder_str, ret);
+}
+
 static const IWineHTMLTextAreaPrivateVtbl WineHTMLTextAreaPrivateVtbl = {
     HTMLTextAreaElement_private_QueryInterface,
     HTMLTextAreaElement_private_AddRef,
@@ -407,7 +434,9 @@ static const IWineHTMLTextAreaPrivateVtbl WineHTMLTextAreaPrivateVtbl = {
     HTMLTextAreaElement_private_get_validity,
     HTMLTextAreaElement_private_get_willValidate,
     HTMLTextAreaElement_private_setCustomValidity,
-    HTMLTextAreaElement_private_checkValidity
+    HTMLTextAreaElement_private_checkValidity,
+    HTMLTextAreaElement_private_put_placeholder,
+    HTMLTextAreaElement_private_get_placeholder
 };
 
 static inline HTMLTextAreaElement *impl_from_HTMLDOMNode(HTMLDOMNode *iface)

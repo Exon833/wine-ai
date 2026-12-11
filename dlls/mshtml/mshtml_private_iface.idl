@@ -284,6 +284,7 @@ interface IWineHTMLFormPrivate : IDispatch
     HRESULT checkValidity([retval, out] VARIANT_BOOL *ret);
 }
 
+const long DISPID_IWINEHTMLINPUTPRIVATE_PLACEHOLDER = 61;
 [
     odl,
     oleautomation,
@@ -327,6 +328,10 @@ interface IWineHTMLInputPrivate : IDispatch
     HRESULT formTarget([in] BSTR v);
     [propget, id(60)]
     HRESULT formTarget([retval, out] BSTR *ret);
+    [propput, id(DISPID_IWINEHTMLINPUTPRIVATE_PLACEHOLDER)]
+    HRESULT placeholder([in] BSTR v);
+    [propget, id(DISPID_IWINEHTMLINPUTPRIVATE_PLACEHOLDER)]
+    HRESULT placeholder([retval, out] BSTR *ret);
 }
 
 [
@@ -377,6 +382,10 @@ interface IWineHTMLTextAreaPrivate : IDispatch
     HRESULT setCustomValidity([in] VARIANT *message);
     [id(55)]
     HRESULT checkValidity([retval, out] VARIANT_BOOL *ret);
+    [propput, id(56)]
+    HRESULT placeholder([in] BSTR v);
+    [propget, id(56)]
+    HRESULT placeholder([retval, out] BSTR *ret);
 }
 
 [

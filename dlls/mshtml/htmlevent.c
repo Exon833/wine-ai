@@ -2924,7 +2924,7 @@ static HRESULT WINAPI DOMKeyboardEvent_get_charCode(IDOMKeyboardEvent *iface, LO
 
     TRACE("(%p)->(%p)\n", This, p);
 
-    nsres = nsIDOMKeyEvent_GetKeyCode(This->nsevent, &r);
+    nsres = nsIDOMKeyEvent_GetCharCode(This->nsevent, &r);
     if(NS_FAILED(nsres))
         return E_FAIL;
 
@@ -2951,8 +2951,26 @@ static HRESULT WINAPI DOMKeyboardEvent_get_which(IDOMKeyboardEvent *iface, LONG 
 static HRESULT WINAPI DOMKeyboardEvent_get_char(IDOMKeyboardEvent *iface, VARIANT *p)
 {
     DOMKeyboardEvent *This = impl_from_IDOMKeyboardEvent(iface);
-    FIXME("(%p)->(%p)\n", This, p);
-    return E_NOTIMPL;
+    HRESULT hres;
+    UINT len;
+    BSTR key;
+
+    TRACE("(%p)->(%p)\n", This, p);
+
+    hres = DOMKeyboardEvent_get_key(iface, &key);
+    if(FAILED(hres))
+        return hres;
+
+    /* A printable key's value is one code point; named keys ("Enter", "Shift", ...) have no char. */
+    len = SysStringLen(key);
+    if(len == 1 || (len == 2 && IS_SURROGATE_PAIR(key[0], key[1]))) {
+        V_VT(p) = VT_BSTR;
+        V_BSTR(p) = key;
+    }else {
+        SysFreeString(key);
+        V_VT(p) = VT_NULL;
+    }
+    return S_OK;
 }
 
 static HRESULT WINAPI DOMKeyboardEvent_get_locale(IDOMKeyboardEvent *iface, BSTR *p)

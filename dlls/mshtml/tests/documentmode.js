@@ -4302,6 +4302,23 @@ sync_test("prototypes", function() {
     }
 });
 
+sync_test("placeholder", function() {
+    var v = document.documentMode, elems = [ document.createElement("input"), document.createElement("textarea") ];
+
+    for(var i = 0; i < elems.length; i++) {
+        var elem = elems[i], name = elem.tagName;
+        ok(("placeholder" in elem) === (v >= 10), name + ": 'placeholder' in elem = " + ("placeholder" in elem));
+        if(v < 10)
+            continue;
+        ok(elem.placeholder === "", name + ": placeholder = " + elem.placeholder);
+        elem.placeholder = "hint";
+        ok(elem.placeholder === "hint", name + ": placeholder = " + elem.placeholder);
+        ok(elem.getAttribute("placeholder") === "hint", name + ": placeholder attribute = " + elem.getAttribute("placeholder"));
+        elem.setAttribute("placeholder", "attr");
+        ok(elem.placeholder === "attr", name + ": placeholder after setAttribute = " + elem.placeholder);
+    }
+});
+
 sync_test("prototype props", function() {
     var v = document.documentMode;
     if(v < 9)
@@ -4527,7 +4544,7 @@ sync_test("prototype props", function() {
         ["valueAsNumber",10], "vrml", "vspace", "width", ["willValidate",10]
     ], [
         "accept", ["autocomplete",10], ["dataFld",9,10], ["dataFormatAs",9,10], ["dataSrc",9,10], ["files",10],["list",10], ["max",10], ["min",10], ["multiple",10],
-        ["pattern",10], ["placeholder",10], ["readyState",11], ["required",10], ["step",10], ["stepDown",10], ["stepUp",10], "useMap", ["valueAsNumber",10]
+        ["pattern",10], ["readyState",11], ["required",10], ["step",10], ["stepDown",10], ["stepUp",10], "useMap", ["valueAsNumber",10]
     ]);
     check(HTMLLabelElement, [ ["dataFld",9,10], ["dataFormatAs",9,10], ["dataSrc",9,10], "form", "htmlFor" ], [ ["dataFld",9,10], ["dataFormatAs",9,10], ["dataSrc",9,10], "form" ]);
     check(HTMLLinkElement, [ "charset", "href", "hreflang", "media", "rel", "rev", "sheet", ["styleSheet",9,10], "target", "type" ],
@@ -4574,7 +4591,7 @@ sync_test("prototype props", function() {
         ["maxLength",10], "name", ["placeholder",10], "readOnly", ["required",10], "rows", "select", "selectionEnd", "selectionStart", ["setCustomValidity",10],
         "setSelectionRange", "status", "type", ["validationMessage",10], ["validity",10], "value", ["willValidate",10], "wrap"
     ], [
-        ["dataFld",9,10], ["dataFormatAs",9,10], ["dataSrc",9,10], ["maxLength",10], ["placeholder",10], ["required",10], "selectionEnd", "selectionStart",
+        ["dataFld",9,10], ["dataFormatAs",9,10], ["dataSrc",9,10], ["maxLength",10], ["required",10], "selectionEnd", "selectionStart",
         "setSelectionRange"
     ]);
     check(HTMLTitleElement, [ "text" ]);
