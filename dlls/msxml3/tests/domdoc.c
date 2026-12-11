@@ -13817,6 +13817,59 @@ todo_wine {
     IXMLDOMDocument2_Release(doc);
 }
 
+static void test_subtree_xml_namespaces(void)
+{
+    IXMLDOMElement *root;
+    IXMLDOMNode *e, *c, *d;
+    IXMLDOMDocument *doc, *doc2;
+    VARIANT_BOOL b;
+    BSTR str;
+    HRESULT hr;
+
+    doc = create_document(&IID_IXMLDOMDocument);
+    hr = IXMLDOMDocument_loadXML(doc, _bstr_("<r xmlns=\"urn:default\" xmlns:a=\"urn:a\" xmlns:b=\"urn:b\">"
+            "<a:e x=\"1\"><a:c b:y=\"2\"/><d/></a:e></r>"), &b);
+    ok(hr == S_OK && b == VARIANT_TRUE, "loadXML failed, hr %#lx.\n", hr);
+    hr = IXMLDOMDocument_get_documentElement(doc, &root);
+    ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+    hr = IXMLDOMElement_get_firstChild(root, &e);
+    ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+    hr = IXMLDOMNode_get_firstChild(e, &c);
+    ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+    hr = IXMLDOMNode_get_lastChild(e, &d);
+    ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+
+    /* namespaces declared outside the subtree are declared on the outermost element using them */
+    hr = IXMLDOMNode_get_xml(c, &str);
+    ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+    ok(!lstrcmpW(str, L"<a:c xmlns:a=\"urn:a\" xmlns:b=\"urn:b\" b:y=\"2\"/>"), "got %s.\n", wine_dbgstr_w(str));
+    SysFreeString(str);
+    hr = IXMLDOMNode_get_xml(d, &str);
+    ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+    ok(!lstrcmpW(str, L"<d xmlns=\"urn:default\"/>"), "got %s.\n", wine_dbgstr_w(str));
+    SysFreeString(str);
+
+    /* the serialized subtree loads on its own, and the declarations are not kept */
+    hr = IXMLDOMNode_get_xml(e, &str);
+    ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+    doc2 = create_document(&IID_IXMLDOMDocument);
+    hr = IXMLDOMDocument_loadXML(doc2, str, &b);
+    ok(hr == S_OK && b == VARIANT_TRUE, "loadXML failed, hr %#lx.\n", hr);
+    SysFreeString(str);
+    hr = IXMLDOMNode_get_xml(c, &str);
+    ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+    ok(!lstrcmpW(str, L"<a:c xmlns:a=\"urn:a\" xmlns:b=\"urn:b\" b:y=\"2\"/>"), "got %s.\n", wine_dbgstr_w(str));
+    SysFreeString(str);
+
+    IXMLDOMDocument_Release(doc2);
+    IXMLDOMNode_Release(d);
+    IXMLDOMNode_Release(c);
+    IXMLDOMNode_Release(e);
+    IXMLDOMElement_Release(root);
+    IXMLDOMDocument_Release(doc);
+    free_bstrs();
+}
+
 static void test_max_element_depth_values(void)
 {
     IXMLDOMDocument2 *doc;
@@ -14460,6 +14513,7 @@ START_TEST(domdoc)
     test_xsltemplate();
     test_xsltext();
     test_max_element_depth_values();
+    test_subtree_xml_namespaces();
 
     if (is_clsid_supported(&CLSID_MXNamespaceManager40, &IID_IMXNamespaceManager))
     {

@@ -937,8 +937,67 @@ BSTR EnsureCorrectEOL(BSTR sInput)
  * reproduce behaviour exactly.
  *
  */
+static BOOL is_ns_declared(xmlNodePtr top, xmlNodePtr node, xmlNsPtr ns)
+{
+    xmlNsPtr def;
+
+    for (;; node = node->parent)
+    {
+        for (def = node->nsDef; def; def = def->next)
+            if (xmlStrEqual(def->prefix, ns->prefix)) return TRUE;
+        if (node == top) return FALSE;
+    }
+}
+
+static const char outer_ns_marker;
+
+static void declare_outer_ns(xmlNodePtr top, xmlNodePtr node, xmlNsPtr ns)
+{
+    xmlNsPtr def;
+
+    if (ns && !is_ns_declared(top, node, ns) && (def = xmlNewNs(node, ns->href, ns->prefix)))
+        def->_private = (void *)&outer_ns_marker;
+}
+
+/* Like native, a serialized subtree declares the namespaces it uses from outside, each on the
+ * outermost element that needs it, so it can be loaded on its own. These declarations are
+ * added for the time of the serialization only. */
+static void declare_outer_namespaces(xmlNodePtr top, xmlNodePtr node)
+{
+    xmlAttrPtr attr;
+    xmlNodePtr child;
+
+    declare_outer_ns(top, node, node->ns);
+    for (attr = node->properties; attr; attr = attr->next)
+        declare_outer_ns(top, node, attr->ns);
+    for (child = node->children; child; child = child->next)
+        if (child->type == XML_ELEMENT_NODE) declare_outer_namespaces(top, child);
+}
+
+static void remove_outer_namespaces(xmlNodePtr node)
+{
+    xmlNsPtr *def, ns;
+    xmlNodePtr child;
+
+    for (def = &node->nsDef; *def;)
+    {
+        if ((*def)->_private != &outer_ns_marker)
+        {
+            def = &(*def)->next;
+            continue;
+        }
+        ns = *def;
+        *def = ns->next;
+        xmlFreeNs(ns);
+    }
+    for (child = node->children; child; child = child->next)
+        if (child->type == XML_ELEMENT_NODE) remove_outer_namespaces(child);
+}
+
 HRESULT node_get_xml(xmlnode *This, BOOL ensure_eol, BSTR *ret)
 {
+    BOOL subtree = This->node->type == XML_ELEMENT_NODE && This->node->parent &&
+                   This->node->parent->type == XML_ELEMENT_NODE;
     xmlBufferPtr xml_buf;
     xmlNodePtr xmldecl;
     int size;
@@ -954,7 +1013,9 @@ HRESULT node_get_xml(xmlnode *This, BOOL ensure_eol, BSTR *ret)
 
     xmldecl = xmldoc_unlink_xmldecl( This->node->doc );
 
+    if (subtree) declare_outer_namespaces(This->node, This->node);
     size = xmlNodeDump(xml_buf, This->node->doc, This->node, 0, 1);
+    if (subtree) remove_outer_namespaces(This->node);
     if(size > 0) {
         const xmlChar *buf_content;
         BSTR content;
