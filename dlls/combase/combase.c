@@ -3408,6 +3408,16 @@ HRESULT WINAPI CoRegisterSurrogate(ISurrogate *surrogate)
 }
 
 /***********************************************************************
+ *           CoRegisterActivationFilter    (combase.@)
+ */
+HRESULT WINAPI CoRegisterActivationFilter(IUnknown *filter)
+{
+    FIXME("%p: activation filter ignored\n", filter);
+
+    return S_OK;
+}
+
+/***********************************************************************
  *           CoRegisterSurrogateEx  (combase.@)
  */
 HRESULT WINAPI CoRegisterSurrogateEx(REFGUID guid, void *reserved)
