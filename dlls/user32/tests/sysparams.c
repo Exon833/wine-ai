@@ -51,6 +51,7 @@ static BOOL (WINAPI *pPhysicalToLogicalPointForPerMonitorDPI)(HWND,POINT*);
 static LONG (WINAPI *pGetAutoRotationState)(PAR_STATE);
 static BOOL (WINAPI *pAreDpiAwarenessContextsEqual)(DPI_AWARENESS_CONTEXT,DPI_AWARENESS_CONTEXT);
 static LONG (WINAPI *pGetDpiFromDpiAwarenessContext)(DPI_AWARENESS_CONTEXT);
+static BOOL (WINAPI *pEnableNonClientDpiScaling)(HWND);
 
 static BOOL strict;
 static int dpi, real_dpi;
@@ -4463,6 +4464,9 @@ static LRESULT CALLBACK dpi_winproc( HWND hwnd, UINT msg, WPARAM wp, LPARAM lp )
 
     ok( pGetAwarenessFromDpiAwarenessContext( ctx ) == pGetAwarenessFromDpiAwarenessContext( ctx2 ),
         "msg %04x wrong awareness %p / %p\n", msg, ctx, ctx2 );
+    if (msg == WM_NCCREATE && pEnableNonClientDpiScaling && !(GetWindowLongW( hwnd, GWL_STYLE ) & WS_CHILD) &&
+        pGetAwarenessFromDpiAwarenessContext( ctx ) == DPI_AWARENESS_PER_MONITOR_AWARE)
+        ok( pEnableNonClientDpiScaling( hwnd ), "EnableNonClientDpiScaling failed, error %lu\n", GetLastError() );
     pSetThreadDpiAwarenessContext( DPI_AWARENESS_CONTEXT_UNAWARE );
     pos = GetMessagePos();
     pSetThreadDpiAwarenessContext( DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE );
@@ -4486,6 +4490,8 @@ static void test_dpi_window(void)
         win_skip( "GetWindowDpiAwarenessContext not supported\n" );
         return;
     }
+    if (pEnableNonClientDpiScaling)
+        ok( !pEnableNonClientDpiScaling( (HWND)0xdeadbeef ), "EnableNonClientDpiScaling succeeded for an invalid window\n" );
     orig = pSetThreadDpiAwarenessContext( DPI_AWARENESS_CONTEXT_UNAWARE );
     for (i = DPI_AWARENESS_UNAWARE; i <= DPI_AWARENESS_PER_MONITOR_AWARE; i++)
     {
@@ -4662,6 +4668,7 @@ START_TEST(sysparams)
     pSetThreadDpiAwarenessContext = (void*)GetProcAddress(hdll, "SetThreadDpiAwarenessContext");
     pGetWindowDpiAwarenessContext = (void*)GetProcAddress(hdll, "GetWindowDpiAwarenessContext");
     pGetAwarenessFromDpiAwarenessContext = (void*)GetProcAddress(hdll, "GetAwarenessFromDpiAwarenessContext");
+    pEnableNonClientDpiScaling = (void*)GetProcAddress(hdll, "EnableNonClientDpiScaling");
     pIsValidDpiAwarenessContext = (void*)GetProcAddress(hdll, "IsValidDpiAwarenessContext");
     pGetSystemMetricsForDpi = (void*)GetProcAddress(hdll, "GetSystemMetricsForDpi");
     pSystemParametersInfoForDpi = (void*)GetProcAddress(hdll, "SystemParametersInfoForDpi");

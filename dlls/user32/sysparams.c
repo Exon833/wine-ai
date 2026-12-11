@@ -785,8 +785,10 @@ BOOL WINAPI IsProcessDPIAware(void)
  */
 BOOL WINAPI EnableNonClientDpiScaling( HWND hwnd )
 {
-    FIXME("(%p): stub\n", hwnd);
-    SetLastError( ERROR_CALL_NOT_IMPLEMENTED );
+    TRACE("(%p)\n", hwnd);
+    /* the non-client area is always laid out at the window's own DPI, so there is nothing to enable */
+    if (IsWindow( hwnd )) return TRUE;
+    SetLastError( ERROR_INVALID_WINDOW_HANDLE );
     return FALSE;
 }
 
