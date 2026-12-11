@@ -1,0 +1,5 @@
+TESTDLL   = sppc.dll
+IMPORTS   = slc
+
+SOURCES = \
+	sppc.c

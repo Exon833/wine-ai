@@ -18,7 +18,7 @@
 @ stub SLpTriggerServiceWorker
 @ stub SLpVLActivateProduct
 @ stdcall SLClose(ptr)
-@ stub SLConsumeRight
+@ stdcall SLConsumeRight(ptr ptr ptr wstr ptr)
 @ stub SLDepositMigrationBlob
 @ stub SLDepositOfflineConfirmationId
 @ stub SLDepositOfflineConfirmationIdEx
@@ -29,25 +29,25 @@
 @ stub SLGenerateOfflineInstallationId
 @ stub SLGenerateOfflineInstallationIdEx
 @ stub SLGetActiveLicenseInfo
-@ stub SLGetApplicationInformation
+@ stdcall SLGetApplicationInformation(ptr ptr wstr ptr ptr ptr)
 @ stub SLGetApplicationPolicy
 @ stub SLGetAuthenticationResult
 @ stub SLGetEncryptedPIDEx
-@ stub SLGetGenuineInformation
+@ stdcall SLGetGenuineInformation(ptr wstr ptr ptr ptr)
 @ stub SLGetInstalledProductKeyIds
-@ stub SLGetLicense
-@ stub SLGetLicenseFileId
-@ stub SLGetLicenseInformation
+@ stdcall SLGetLicense(ptr ptr ptr ptr)
+@ stdcall SLGetLicenseFileId(ptr long ptr ptr)
+@ stdcall SLGetLicenseInformation(ptr ptr wstr ptr ptr ptr)
 @ stdcall SLGetLicensingStatusInformation(ptr ptr ptr wstr ptr ptr)
 @ stub SLGetPKeyId
 @ stub SLGetPKeyInformation
-@ stub SLGetPolicyInformation
-@ stub SLGetPolicyInformationDWORD
-@ stub SLGetProductSkuInformation
-@ stub SLGetSLIDList
-@ stub SLGetServiceInformation
-@ stub SLInstallLicense
-@ stub SLInstallProofOfPurchase
+@ stdcall SLGetPolicyInformation(ptr wstr ptr ptr ptr)
+@ stdcall SLGetPolicyInformationDWORD(ptr wstr ptr)
+@ stdcall SLGetProductSkuInformation(ptr ptr wstr ptr ptr ptr)
+@ stdcall SLGetSLIDList(ptr long ptr long ptr ptr)
+@ stdcall SLGetServiceInformation(ptr wstr ptr ptr ptr)
+@ stdcall SLInstallLicense(ptr long ptr ptr)
+@ stdcall SLInstallProofOfPurchase(ptr wstr wstr long ptr ptr)
 @ stub SLInstallProofOfPurchaseEx
 @ stub SLIsGenuineLocalEx
 @ stub SLLoadApplicationPolicies
@@ -60,7 +60,7 @@
 @ stub SLSetAuthenticationData
 @ stub SLSetCurrentProductKey
 @ stub SLSetGenuineInformation
-@ stub SLUninstallLicense
+@ stdcall SLUninstallLicense(ptr ptr)
 @ stub SLUninstallProofOfPurchase
 @ stub SLUnloadApplicationPolicies
 @ stub SLUnregisterEvent
