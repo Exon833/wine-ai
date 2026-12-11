@@ -1,0 +1,88 @@
+# Rules 15/16: ./configure, make and make install must always succeed.
+# Builds the way the AUR package and the local dev build do (WoW64, PE parts with clang),
+# but with tests enabled: the local builds use --disable-tests and never compile them.
+name: Build
+
+on:
+  push:
+    branches: [stable]
+    paths-ignore: ['**.md', 'graphify-out/**', 'packaging/**', '.claude/**']
+  pull_request:
+    branches: [stable]
+    paths-ignore: ['**.md', 'graphify-out/**', 'packaging/**', '.claude/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  # several sessions push to stable; cancelling there would keep the ccache from ever being saved
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 2G
+      # no debug info: smaller build tree and cache, CI never debugs the binaries
+      CFLAGS: -O2 -pipe
+      CROSSCFLAGS: -O2 -pipe
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bison ccache clang flex gcc gettext lld llvm xvfb \
+            libasound2-dev libavcodec-dev libavformat-dev libavutil-dev libcups2-dev \
+            libdbus-1-dev libfontconfig-dev libfreetype-dev libgl1-mesa-dev libgnutls28-dev \
+            libgphoto2-dev libgstreamer-plugins-base1.0-dev libgstreamer1.0-dev libkrb5-dev \
+            libpcap-dev libpcsclite-dev libpulse-dev libsane-dev libsdl2-dev libswresample-dev \
+            libswscale-dev libudev-dev libunwind-dev libusb-1.0-0-dev libv4l-dev libvulkan-dev \
+            libwayland-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxi-dev \
+            libxinerama-dev libxkbcommon-dev libxkbregistry-dev libxrandr-dev libxrender-dev \
+            libxxf86vm-dev ocl-icd-opencl-dev samba-dev unixodbc-dev libxfixes-dev \
+            libxkbfile-dev libcapi20-dev
+
+      - uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-${{ github.sha }}
+          restore-keys: ccache-
+
+      - name: Configure
+        run: |
+          mkdir build && cd build
+          ../configure --enable-archs=x86_64,i386 \
+            CC="ccache gcc" x86_64_CC="ccache clang" i386_CC="ccache clang"
+
+      - name: Build
+        run: make -C build -j"$(nproc)" -s
+
+      - name: Install
+        run: make -C build install DESTDIR="$PWD/destdir" -s
+
+      - name: Test DLLs wine-ai changed
+        continue-on-error: true
+        timeout-minutes: 60
+        env:
+          WINEDEBUG: err-all,fixme-all
+          # no Mono/Gecko install dialogs during wineboot
+          WINEDLLOVERRIDES: mscoree,mshtml=
+          TESTS: >-
+            advapi32 authz crypt32 d2d1 d3d10core d3d11 dcomp dwmapi dxgi gdi32 kernel32
+            msxml3 msxml6 ncrypt ntdll oleacc riched20 rometadata sppc user32 userenv uxtheme
+            virtdisk windows.applicationmodel winhttp wininet wintypes
+        run: |
+          xvfb-run -a sh -c 'build/wine wineboot -u && build/server/wineserver -w &&
+            make -C build -k $(printf "dlls/%s/tests/check " $TESTS)'
+
+      - name: ccache and disk usage
+        if: always()
+        run: ccache -s && df -h / /mnt

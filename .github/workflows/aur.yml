@@ -1,0 +1,50 @@
+# Rule 18: packaging/aur must always be ready to publish on the AUR.
+# Every change to it is linted; the full makepkg (about an hour) runs weekly and on demand.
+name: AUR package
+
+on:
+  push:
+    branches: [stable]
+    paths: ['packaging/aur/**', '.github/workflows/aur.yml']
+  pull_request:
+    branches: [stable]
+    paths: ['packaging/aur/**', '.github/workflows/aur.yml']
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    container: archlinux:base-devel
+    defaults:
+      run:
+        working-directory: packaging/aur/wine-ai-git
+    steps:
+      - name: Prepare a non-root build user
+        working-directory: /
+        run: |
+          pacman -Syu --noconfirm --needed git namcap
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+
+      - uses: actions/checkout@v7
+
+      - name: Check .SRCINFO is current
+        run: |
+          chown -R builder .
+          sudo -u builder makepkg --printsrcinfo | diff -u .SRCINFO -
+
+      - name: namcap PKGBUILD
+        run: namcap PKGBUILD | tee namcap.log && ! grep ' E: ' namcap.log
+
+      - name: Build the package
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        # builds origin's stable branch, as the PKGBUILD's source line says
+        run: |
+          sudo -u builder makepkg -s --noconfirm
+          namcap ./*.pkg.tar.zst | tee namcap.log && ! grep ' E: ' namcap.log
