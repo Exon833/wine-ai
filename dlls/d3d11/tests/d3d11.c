@@ -3066,7 +3066,7 @@ static void test_create_texture2d(void)
         {DXGI_FORMAT_R8G8B8A8_SNORM,          1, D3D11_BIND_RENDER_TARGET,    0, TRUE,  FALSE},
         {DXGI_FORMAT_R8G8B8A8_SINT,           1, D3D11_BIND_RENDER_TARGET,    0, TRUE,  FALSE},
         {DXGI_FORMAT_R8G8B8A8_UNORM,          1, D3D11_BIND_RENDER_TARGET,    D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX,
-                FALSE, TRUE},
+                FALSE, FALSE},
         {DXGI_FORMAT_D24_UNORM_S8_UINT,       1, D3D11_BIND_SHADER_RESOURCE,  0, FALSE, TRUE},
         {DXGI_FORMAT_D24_UNORM_S8_UINT,       1, D3D11_BIND_RENDER_TARGET,    0, FALSE, FALSE},
         {DXGI_FORMAT_D32_FLOAT,               1, D3D11_BIND_SHADER_RESOURCE,  0, FALSE, TRUE},
@@ -35221,14 +35221,14 @@ static void test_shared_resource(D3D_FEATURE_LEVEL feature_level)
                     || broken(hr == E_OUTOFMEMORY) /* software device before Win8 */,
                     "got %#lx.\n", hr);
         else
-            todo_wine ok(hr == E_INVALIDARG, "got %#lx.\n", hr);
+            ok(hr == E_INVALIDARG, "got %#lx.\n", hr);
         if (FAILED(hr))
             goto test_done;
 
         keyed_mutex = NULL;
         hr = ID3D11Texture2D_QueryInterface(tex, &IID_IDXGIKeyedMutex, (void **)&keyed_mutex);
         if (desc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX)
-            todo_wine ok(hr == S_OK, "got %#lx.\n", hr);
+            todo_wine_if(nthandle) ok(hr == S_OK, "got %#lx.\n", hr);
         else
             ok(hr == E_NOINTERFACE, "got %#lx.\n", hr);
 
@@ -35243,19 +35243,19 @@ static void test_shared_resource(D3D_FEATURE_LEVEL feature_level)
         hr = IDXGIResource_GetSharedHandle(res, &h);
         if (nthandle)
         {
-            todo_wine ok(hr == E_INVALIDARG, "got %#lx.\n", hr);
+            ok(hr == E_INVALIDARG, "got %#lx.\n", hr);
             ok(h == (HANDLE)0xdeadbeef, "got %p.\n", h);
         }
         else if (desc.MiscFlags)
         {
-            todo_wine ok(hr == S_OK, "got %#lx.\n", hr);
+            ok(hr == S_OK, "got %#lx.\n", hr);
             ok(is_kmt_handle(h), "wrong handle %p.\n", h);
             handle = h;
         }
         else
         {
-            todo_wine ok(hr == S_OK, "got %#lx.\n", hr);
-            todo_wine ok(!h, "got %p.\n", h);
+            ok(hr == S_OK, "got %#lx.\n", hr);
+            ok(!h, "got %p.\n", h);
         }
 
         if (FAILED(hr))
@@ -35329,8 +35329,23 @@ test_done:
     ok(!ref, "got %ld.\n", ref);
 }
 
+static void fill_texture(ID3D11Device *device, ID3D11Texture2D *texture, DWORD color, DWORD *data)
+{
+    ID3D11DeviceContext *context;
+    D3D11_TEXTURE2D_DESC desc;
+    unsigned int i;
+
+    ID3D11Texture2D_GetDesc(texture, &desc);
+    for (i = 0; i < desc.Width * desc.Height; ++i)
+        data[i] = color;
+    ID3D11Device_GetImmediateContext(device, &context);
+    ID3D11DeviceContext_UpdateSubresource(context, (ID3D11Resource *)texture, 0, NULL, data, desc.Width * 4, 0);
+    ID3D11DeviceContext_Release(context);
+}
+
 static void test_keyed_mutex(void)
 {
+    static DWORD texture_data[256 * 256];
     IDXGIKeyedMutex *keyed_mutex, *keyed_mutex2;
     ID3D11Device *device, *device2;
     ID3D11Texture2D *tex, *tex2;
@@ -35366,7 +35381,7 @@ static void test_keyed_mutex(void)
     }
 
     hr = ID3D11Texture2D_QueryInterface(tex, &IID_IDXGIKeyedMutex, (void **)&keyed_mutex);
-    todo_wine ok(hr == S_OK, "got %#lx.\n", hr);
+    ok(hr == S_OK, "got %#lx.\n", hr);
     if (FAILED(hr))
     {
         ID3D11Texture2D_Release(tex);
@@ -35452,15 +35467,20 @@ static void test_keyed_mutex(void)
     hr = IDXGIKeyedMutex_ReleaseSync(keyed_mutex2, 1);
     ok(hr == DXGI_ERROR_INVALID_CALL, "got %#lx.\n", hr);
 
-    /* Almost supposed usage (but using the same key to release and acquire). */
+    /* Almost supposed usage (but using the same key to release and acquire).
+     * Contents written by one device are visible to the next holder. */
+    fill_texture(device, tex, 0xff00ff00, texture_data);
     hr = IDXGIKeyedMutex_ReleaseSync(keyed_mutex, 0);
     ok(hr == S_OK, "got %#lx.\n", hr);
     hr = IDXGIKeyedMutex_AcquireSync(keyed_mutex2, 0, 0);
     ok(hr == S_OK, "got %#lx.\n", hr);
+    check_texture_color(tex2, 0xff00ff00, 0);
+    fill_texture(device2, tex2, 0xffff0000, texture_data);
     hr = IDXGIKeyedMutex_ReleaseSync(keyed_mutex2, 0);
     ok(hr == S_OK, "got %#lx.\n", hr);
     hr = IDXGIKeyedMutex_AcquireSync(keyed_mutex, 0, 0);
     ok(hr == S_OK, "got %#lx.\n", hr);
+    check_texture_color(tex, 0xffff0000, 0);
 
     IDXGIKeyedMutex_Release(keyed_mutex);
     ID3D11Texture2D_Release(tex);

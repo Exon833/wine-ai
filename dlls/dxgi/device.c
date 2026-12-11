@@ -354,6 +354,8 @@ static HRESULT STDMETHODCALLTYPE dxgi_device_create_resource(IWineDXGIDevice *if
         free(object);
         return hr;
     }
+    if (shared_resource)
+        object->shared_handle = shared_resource->Handle;
 
     TRACE("Created resource %p.\n", object);
     *resource = outer ? &object->IUnknown_iface : (IUnknown *)&object->IDXGIResource1_iface;

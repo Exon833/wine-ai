@@ -62,7 +62,7 @@ DWORD wined3d_map_flags_from_d3d10_map_type(D3D10_MAP map_type);
 DWORD wined3d_clear_flags_from_d3d11_clear_flags(UINT clear_flags);
 unsigned int wined3d_access_from_d3d11(D3D11_USAGE usage, UINT cpu_access);
 HRESULT d3d_device_create_dxgi_resource(IUnknown *device, struct wined3d_resource *wined3d_resource,
-        IUnknown *outer, BOOL needs_surface, IUnknown **dxgi_resource);
+        IUnknown *outer, BOOL needs_surface, const DXGI_SHARED_RESOURCE *shared, IUnknown **dxgi_resource);
 
 enum D3D11_USAGE d3d11_usage_from_d3d10_usage(enum D3D10_USAGE usage);
 enum D3D10_USAGE d3d10_usage_from_d3d11_usage(enum D3D11_USAGE usage);
@@ -133,10 +133,13 @@ struct d3d_texture1d *unsafe_impl_from_ID3D11Texture1D(ID3D11Texture1D *iface);
 struct d3d_texture1d *unsafe_impl_from_ID3D10Texture1D(ID3D10Texture1D *iface);
 
 /* ID3D11Texture2D, ID3D10Texture2D */
+struct d3d_shared_texture;
+
 struct d3d_texture2d
 {
     ID3D11Texture2D ID3D11Texture2D_iface;
     ID3D10Texture2D ID3D10Texture2D_iface;
+    IDXGIKeyedMutex IDXGIKeyedMutex_iface;
     LONG refcount;
 
     IUnknown *dxgi_resource;
@@ -144,6 +147,11 @@ struct d3d_texture2d
     struct wined3d_swapchain *swapchain;
     D3D11_TEXTURE2D_DESC desc;
     ID3D11Device5 *device;
+
+    /* Same-process sharing between devices (D3D11_RESOURCE_MISC_SHARED*). */
+    struct d3d_shared_texture *shared;
+    struct list shared_entry;
+    ID3D11Texture2D *shared_staging;
 };
 
 static inline struct d3d_texture2d *impl_from_ID3D11Texture2D(ID3D11Texture2D *iface)
@@ -152,8 +160,9 @@ static inline struct d3d_texture2d *impl_from_ID3D11Texture2D(ID3D11Texture2D *i
 }
 
 HRESULT d3d_texture2d_create(struct d3d_device *device, const D3D11_TEXTURE2D_DESC *desc,
-        struct wined3d_texture *wined3d_texture,
-        const D3D11_SUBRESOURCE_DATA *data, struct d3d_texture2d **out);
+        struct wined3d_texture *wined3d_texture, const D3D11_SUBRESOURCE_DATA *data,
+        struct d3d_shared_texture *shared, struct d3d_texture2d **out);
+HRESULT d3d_device_open_shared_texture(struct d3d_device *device, HANDLE handle, REFIID iid, void **out);
 struct d3d_texture2d *unsafe_impl_from_ID3D11Texture2D(ID3D11Texture2D *iface);
 struct d3d_texture2d *unsafe_impl_from_ID3D10Texture2D(ID3D10Texture2D *iface);
 

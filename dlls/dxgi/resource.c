@@ -385,9 +385,18 @@ static HRESULT STDMETHODCALLTYPE dxgi_resource_GetDevice(IDXGIResource1 *iface, 
 /* IDXGIResource methods */
 static HRESULT STDMETHODCALLTYPE dxgi_resource_GetSharedHandle(IDXGIResource1 *iface, HANDLE *shared_handle)
 {
-    FIXME("iface %p, shared_handle %p stub!\n", iface, shared_handle);
+    struct dxgi_resource *resource = impl_from_IDXGIResource1(iface);
 
-    return E_NOTIMPL;
+    TRACE("iface %p, shared_handle %p.\n", iface, shared_handle);
+
+    if (resource->shared_handle == INVALID_HANDLE_VALUE)
+    {
+        WARN("Resource is shared through NT handles.\n");
+        return E_INVALIDARG;
+    }
+    /* Resources created without sharing flags return a NULL handle. */
+    *shared_handle = resource->shared_handle;
+    return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE dxgi_resource_GetUsage(IDXGIResource1 *iface, DXGI_USAGE *usage)
@@ -478,6 +487,15 @@ static HRESULT STDMETHODCALLTYPE dxgi_resource_CreateSubresourceSurface(IDXGIRes
 static HRESULT STDMETHODCALLTYPE dxgi_resource_CreateSharedHandle(IDXGIResource1 *iface,
         const SECURITY_ATTRIBUTES *attributes, DWORD access, const WCHAR *name, HANDLE *handle)
 {
+    struct dxgi_resource *resource = impl_from_IDXGIResource1(iface);
+
+    if (resource->shared_handle != INVALID_HANDLE_VALUE)
+    {
+        WARN("Resource was not created with D3D11_RESOURCE_MISC_SHARED_NTHANDLE.\n");
+        *handle = NULL;
+        return E_INVALIDARG;
+    }
+
     FIXME("iface %p, attributes %p, access %#lx, name %s, handle %p stub!\n", iface, attributes,
             access, wine_dbgstr_w(name), handle);
 
