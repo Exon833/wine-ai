@@ -183,6 +183,71 @@ BOOL WINAPI TrackPopupMenu( HMENU hMenu, UINT wFlags, INT x, INT y,
     return NtUserTrackPopupMenuEx( hMenu, wFlags, x, y, hWnd, NULL );
 }
 
+/* flip the popup to the other side of the anchor if it overflows the area there, then clamp it into the area */
+static LONG popup_axis_fit( LONG position, LONG size, LONG anchor, LONG area_start, LONG area_end )
+{
+    if (position + size > area_end && anchor - size >= area_start) position = anchor - size;
+    else if (position < area_start && anchor + size <= area_end) position = anchor;
+    return max( area_start, min( position, area_end - size ) );
+}
+
+/* move the popup before or after the excluded range, if it fits there */
+static BOOL popup_axis_avoid( LONG *position, LONG size, LONG exclude_start, LONG exclude_end,
+                              LONG area_start, LONG area_end, BOOL prefer_before )
+{
+    BOOL fits_before = exclude_start - size >= area_start, fits_after = exclude_end + size <= area_end;
+
+    if (fits_before && (prefer_before || !fits_after)) *position = exclude_start - size;
+    else if (fits_after) *position = exclude_end;
+    else return FALSE;
+    return TRUE;
+}
+
+/**********************************************************************
+ *           CalculatePopupWindowPosition   (USER32.@)
+ */
+BOOL WINAPI CalculatePopupWindowPosition( const POINT *anchor, const SIZE *size, UINT flags,
+                                          RECT *exclude, RECT *popup )
+{
+    MONITORINFO info = {.cbSize = sizeof(info)};
+    POINT position = *anchor;
+    BOOL avoided = FALSE;
+    RECT area, overlap;
+
+    TRACE( "anchor %s, size %ldx%ld, flags %#x, exclude %s, popup %p\n", wine_dbgstr_point( anchor ),
+           size->cx, size->cy, flags, wine_dbgstr_rect( exclude ), popup );
+
+    GetMonitorInfoW( MonitorFromPoint( *anchor, MONITOR_DEFAULTTONEAREST ), &info );
+    area = (flags & TPM_WORKAREA) || PtInRect( &info.rcWork, *anchor ) ? info.rcWork : info.rcMonitor;
+
+    if (flags & TPM_RIGHTALIGN) position.x -= size->cx;
+    else if (flags & TPM_CENTERALIGN) position.x -= size->cx / 2;
+    if (flags & TPM_BOTTOMALIGN) position.y -= size->cy;
+    else if (flags & TPM_VCENTERALIGN) position.y -= size->cy / 2;
+
+    position.x = popup_axis_fit( position.x, size->cx, anchor->x, area.left, area.right );
+    position.y = popup_axis_fit( position.y, size->cy, anchor->y, area.top, area.bottom );
+    SetRect( popup, position.x, position.y, position.x + size->cx, position.y + size->cy );
+
+    if (exclude && IntersectRect( &overlap, popup, exclude ))
+    {
+        /* TPM_VERTICAL moves the popup above or below the exclude rect first, TPM_HORIZONTAL beside it */
+        if (!(flags & TPM_VERTICAL))
+            avoided = popup_axis_avoid( &position.x, size->cx, exclude->left, exclude->right,
+                                        area.left, area.right, flags & TPM_RIGHTALIGN );
+        if (!avoided)
+            avoided = popup_axis_avoid( &position.y, size->cy, exclude->top, exclude->bottom,
+                                        area.top, area.bottom, flags & TPM_BOTTOMALIGN );
+        if (!avoided && (flags & TPM_VERTICAL))
+            popup_axis_avoid( &position.x, size->cx, exclude->left, exclude->right,
+                              area.left, area.right, flags & TPM_RIGHTALIGN );
+        SetRect( popup, position.x, position.y, position.x + size->cx, position.y + size->cy );
+    }
+
+    TRACE( "returning %s\n", wine_dbgstr_rect( popup ) );
+    return TRUE;
+}
+
 /***********************************************************************
  *           PopupMenuWndProcA
  */

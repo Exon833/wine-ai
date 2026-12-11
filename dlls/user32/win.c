@@ -1852,3 +1852,12 @@ WORD WINAPI TileChildWindows( HWND parent, UINT flags )
 {
     return TileWindows( parent, flags, NULL, 0, NULL );
 }
+
+/**********************************************************************
+ *              InheritWindowMonitor (USER32.@)
+ */
+BOOL WINAPI InheritWindowMonitor( HWND hwnd, HWND inherit )
+{
+    FIXME( "hwnd %p, inherit %p stub!\n", hwnd, inherit );
+    return TRUE;
+}

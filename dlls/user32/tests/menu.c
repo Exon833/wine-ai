@@ -4268,6 +4268,50 @@ if (0) /* FIXME: uncomment once Wine is fixed */ {
     DeleteObject(hbmp);
 }
 
+static void test_CalculatePopupWindowPosition(void)
+{
+    static const SIZE size = {100, 50};
+    RECT work, rect, exclude;
+    POINT anchor;
+    BOOL ret;
+
+    SystemParametersInfoW( SPI_GETWORKAREA, 0, &work, 0 );
+    anchor.x = (work.left + work.right) / 2;
+    anchor.y = (work.top + work.bottom) / 2;
+
+    ret = CalculatePopupWindowPosition( &anchor, &size, TPM_LEFTALIGN | TPM_TOPALIGN, NULL, &rect );
+    ok( ret, "CalculatePopupWindowPosition failed, error %lu\n", GetLastError() );
+    ok( EqualRect( &rect, &(RECT){anchor.x, anchor.y, anchor.x + 100, anchor.y + 50} ), "got %s\n", wine_dbgstr_rect( &rect ) );
+    ret = CalculatePopupWindowPosition( &anchor, &size, TPM_RIGHTALIGN | TPM_BOTTOMALIGN, NULL, &rect );
+    ok( ret, "CalculatePopupWindowPosition failed, error %lu\n", GetLastError() );
+    ok( EqualRect( &rect, &(RECT){anchor.x - 100, anchor.y - 50, anchor.x, anchor.y} ), "got %s\n", wine_dbgstr_rect( &rect ) );
+    ret = CalculatePopupWindowPosition( &anchor, &size, TPM_CENTERALIGN | TPM_VCENTERALIGN, NULL, &rect );
+    ok( ret, "CalculatePopupWindowPosition failed, error %lu\n", GetLastError() );
+    ok( EqualRect( &rect, &(RECT){anchor.x - 50, anchor.y - 25, anchor.x + 50, anchor.y + 25} ), "got %s\n", wine_dbgstr_rect( &rect ) );
+
+    /* no room right of and below the anchor, the popup flips to the other side */
+    anchor.x = work.right - 10;
+    anchor.y = work.bottom - 10;
+    ret = CalculatePopupWindowPosition( &anchor, &size, TPM_WORKAREA, NULL, &rect );
+    ok( ret, "CalculatePopupWindowPosition failed, error %lu\n", GetLastError() );
+    ok( EqualRect( &rect, &(RECT){anchor.x - 100, anchor.y - 50, anchor.x, anchor.y} ), "got %s\n", wine_dbgstr_rect( &rect ) );
+
+    /* a drop-down below a button at the bottom of the work area opens above the button */
+    anchor.x = (work.left + work.right) / 2;
+    SetRect( &exclude, anchor.x, work.bottom - 30, anchor.x + 80, work.bottom - 10 );
+    ret = CalculatePopupWindowPosition( &anchor, &size, TPM_VERTICAL | TPM_WORKAREA, &exclude, &rect );
+    ok( ret, "CalculatePopupWindowPosition failed, error %lu\n", GetLastError() );
+    ok( EqualRect( &rect, &(RECT){anchor.x, exclude.top - 50, anchor.x + 100, exclude.top} ), "got %s\n", wine_dbgstr_rect( &rect ) );
+
+    /* a submenu right of an item at the right of the work area opens left of the item */
+    anchor.x = work.right - 10;
+    anchor.y = (work.top + work.bottom) / 2;
+    SetRect( &exclude, work.right - 150, anchor.y, work.right - 10, anchor.y + 20 );
+    ret = CalculatePopupWindowPosition( &anchor, &size, TPM_HORIZONTAL | TPM_WORKAREA, &exclude, &rect );
+    ok( ret, "CalculatePopupWindowPosition failed, error %lu\n", GetLastError() );
+    ok( EqualRect( &rect, &(RECT){exclude.left - 100, anchor.y, exclude.left, anchor.y + 50} ), "got %s\n", wine_dbgstr_rect( &rect ) );
+}
+
 START_TEST(menu)
 {
     register_menu_check_class();
@@ -4301,4 +4345,5 @@ START_TEST(menu)
     test_menu_circref();
     test_emptypopup();
     test_AppendMenu();
+    test_CalculatePopupWindowPosition();
 }
