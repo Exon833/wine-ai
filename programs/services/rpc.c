@@ -1265,8 +1265,8 @@ DWORD __cdecl svcctl_StartServiceW(
     if (service->service_entry->config.dwStartType == SERVICE_DISABLED)
         return ERROR_SERVICE_DISABLED;
 
-    if (!scmdatabase_lock_startup(service->service_entry->db, 3000))
-        return ERROR_SERVICE_DATABASE_LOCKED;
+    /* other service starts hold the lock for a bounded time (the pipe timeouts), wait for them */
+    scmdatabase_lock_startup(service->service_entry->db, INFINITE);
 
     err = service_start(service->service_entry, dwNumServiceArgs, lpServiceArgVectors);
 
