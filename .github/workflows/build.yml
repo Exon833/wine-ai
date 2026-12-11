@@ -1,0 +1,100 @@
+# Rules 15/16: ./configure, make and make install must always succeed.
+# Builds the way the AUR package and the local dev build do (Arch, WoW64, PE parts with
+# clang), but with tests enabled: the local builds use --disable-tests and never compile them.
+name: Build
+
+on:
+  push:
+    branches: [stable]
+    paths-ignore: ['**.md', 'graphify-out/**', '.claude/**']
+  pull_request:
+    branches: [stable]
+    paths-ignore: ['**.md', 'graphify-out/**', '.claude/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  # several sessions push to stable; cancelling there would keep the ccache from ever being saved
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    # Ubuntu 24.04's clang 18 segfaults on kernel32/tests/virtual.c; Arch matches the package
+    container: archlinux:base-devel
+    defaults:
+      run:
+        shell: bash
+    env:
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 2G
+      # no debug info: smaller build tree and cache, CI never debugs the binaries
+      CFLAGS: -O2 -pipe
+      CROSSCFLAGS: -O2 -pipe
+      # the container runs as root, and wine refuses a home owned by the runner user
+      HOME: /root
+      WINEDEBUG: err-all,fixme-all
+      # no Mono/Gecko install dialogs during wineboot
+      WINEDLLOVERRIDES: mscoree,mshtml=
+    steps:
+      - name: Install git
+        run: pacman -Syu --noconfirm --needed git
+
+      - uses: actions/checkout@v7
+
+      - name: Install the AUR package's dependencies
+        run: |
+          source packaging/aur/wine-ai-git/PKGBUILD
+          pacman -S --noconfirm --needed ccache xorg-server-xvfb "${depends[@]}" "${makedepends[@]}"
+          echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$PWD" >> "$GITHUB_ENV"
+
+      - uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-${{ github.sha }}
+          restore-keys: ccache-
+
+      - name: Configure
+        run: |
+          mkdir build && cd build
+          ../configure --enable-archs=x86_64,i386 \
+            CC="ccache gcc" x86_64_CC="ccache clang" i386_CC="ccache clang"
+
+      - name: Build
+        run: make -C build -j"$(nproc)" -s
+
+      - name: Install
+        run: make -C build install DESTDIR="$PWD/destdir" -s
+
+      # Tests of DLLs wine-ai changed that pass in this container; must stay green.
+      - name: Test DLLs wine-ai changed
+        timeout-minutes: 30
+        env:
+          TESTS: >-
+            d3d11 dcomp msxml6 oleacc rometadata sppc userenv uxtheme virtdisk
+            windows.applicationmodel wintypes
+        run: |
+          xvfb-run -a sh -c 'build/wine wineboot -u && build/server/wineserver -w &&
+            make -C build -k $(printf "dlls/%s/tests/check " $TESTS)'
+
+      # Known failures here (640x480 Xvfb, root, no network/Mono/Gecko, real bugs): manual runs only.
+      - name: Test DLLs with known failures
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        timeout-minutes: 60
+        env:
+          TESTS: >-
+            advapi32 authz crypt32 d2d1 d3d10core dwmapi dxgi gdi32 kernel32 msxml3 ncrypt
+            ntdll riched20 user32 winhttp wininet
+        run: |
+          xvfb-run -a sh -c 'build/wine wineboot -u && build/server/wineserver -w &&
+            make -C build -k $(printf "dlls/%s/tests/check " $TESTS)'
+
+      - name: ccache and disk usage
+        if: always()
+        run: ccache -s; df -h / .
