@@ -1,6 +1,6 @@
 pkgbase = wine-ai-git
 	pkgdesc = AI-assisted fork of Wine stable (ASIO over JACK, dark mode, real-time audio threads), installed beside wine as wine-ai
-	pkgver = 11.0.r27.g0eaf8a2
+	pkgver = 11.0.0
 	pkgrel = 1
 	url = https://github.com/Exon833/wine-ai
 	arch = x86_64

@@ -87,6 +87,7 @@ The map is refreshed from time to time; the report names the commit it was built
 
 ### Versions and licence
 Versions are set by the maintainer and follow `<Wine stable major version>.<feature release>.<bug-fix release>`, e.g. 11.0.0 on Wine 11.0.
+Releases are git tags named `wine-ai-<version>`; `wine-ai --version` shows it next to the Wine version, e.g. `wine-11.0 (Wine-AI 11.0.0)`.
 New Wine stable releases are merged in as they come out.
 Same licence as Wine: LGPL-2.1-or-later (see `LICENSE`).
 

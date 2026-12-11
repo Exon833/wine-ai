@@ -3,7 +3,7 @@
 
 pkgname=wine-ai-git
 _srcname=wine-ai
-pkgver=11.0.r27.g0eaf8a2
+pkgver=11.0.0
 pkgrel=1
 pkgdesc="AI-assisted fork of Wine stable (ASIO over JACK, dark mode, real-time audio threads), installed beside wine as wine-ai"
 url="https://github.com/Exon833/wine-ai"
@@ -94,7 +94,7 @@ _prefix=/opt/wine-ai
 
 pkgver() {
   cd $_srcname
-  git describe --long --abbrev=7 | sed 's/^wine-//;s/\([^-]*-g\)/r\1/;s/-/./g'
+  git describe --long --abbrev=7 --match 'wine-ai-*' | sed 's/^wine-ai-//;s/\([^-]*-g\)/r\1/;s/-/./g'
 }
 
 prepare() {
