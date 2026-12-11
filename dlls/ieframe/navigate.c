@@ -278,6 +278,8 @@ static HRESULT WINAPI BindStatusCallback_OnProgress(IBindStatusCallback *iface,
 
     switch(ulStatusCode) {
     case BINDSTATUS_REDIRECTING:
+        /* errors after a redirect, like an unknown target scheme, are reported with the target URL */
+        SysReAllocString(&This->url, szStatusText);
         return set_dochost_url(This->doc_host, szStatusText);
     case BINDSTATUS_BEGINDOWNLOADDATA:
         set_status_text(This, ulStatusCode, szStatusText);

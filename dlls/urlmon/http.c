@@ -518,14 +518,14 @@ static HRESULT HttpProtocol_start_downloading(Protocol *prot)
     res = HttpQueryInfoW(This->base.request, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER,
             &status_code, &len, NULL);
     if(res) {
-        WCHAR *response_headers;
+        WCHAR *response_headers, *location;
 
-        if((This->base.bind_info.dwOptions & BINDINFO_OPTIONS_DISABLEAUTOREDIRECTS) && is_redirect_response(status_code)) {
-            WCHAR *location;
+        /* WinINet follows only http(s) redirects; any other target, such as a custom scheme,
+         * goes to the protocol handler of its scheme, like redirects WinINet was told to skip. */
+        if(is_redirect_response(status_code) && ((location = query_http_info(This, HTTP_QUERY_LOCATION))
+           || (This->base.bind_info.dwOptions & BINDINFO_OPTIONS_DISABLEAUTOREDIRECTS))) {
+            TRACE("Got redirect to %s\n", debugstr_w(location));
 
-            TRACE("Got redirect with disabled auto redirects\n");
-
-            location = query_http_info(This, HTTP_QUERY_LOCATION);
             This->base.flags |= FLAG_RESULT_REPORTED | FLAG_LAST_DATA_REPORTED;
             IInternetProtocolSink_ReportResult(This->base.protocol_sink, INET_E_REDIRECT_FAILED, 0, location);
             free(location);
