@@ -3212,6 +3212,35 @@ static void test_RtlMakeSelfRelativeSD(void)
     ok( status == STATUS_BAD_DESCRIPTOR_FORMAT, "got %08lx\n", status );
 }
 
+static void test_RtlValidRelativeSecurityDescriptor(void)
+{
+    static SID world = { SID_REVISION, 1, { SECURITY_WORLD_SID_AUTHORITY }, { SECURITY_WORLD_RID } };
+    SECURITY_DESCRIPTOR_RELATIVE *sd_rel;
+    SECURITY_DESCRIPTOR sd;
+    char acl_buf[64], buf[256];
+    ACL *acl = (ACL *)acl_buf;
+    NTSTATUS status;
+    DWORD len = sizeof(buf);
+
+    RtlCreateSecurityDescriptor( &sd, SECURITY_DESCRIPTOR_REVISION );
+    RtlCreateAcl( acl, sizeof(acl_buf), ACL_REVISION );
+    RtlAddAccessAllowedAce( acl, ACL_REVISION, GENERIC_ALL, &world );
+    RtlSetOwnerSecurityDescriptor( &sd, &world, FALSE );
+    RtlSetDaclSecurityDescriptor( &sd, TRUE, acl, FALSE );
+    status = RtlMakeSelfRelativeSD( &sd, buf, &len );
+    ok( status == STATUS_SUCCESS, "got %08lx\n", status );
+    sd_rel = (SECURITY_DESCRIPTOR_RELATIVE *)buf;
+
+    ok( RtlValidRelativeSecurityDescriptor( buf, len, 0 ), "valid descriptor rejected\n" );
+    ok( RtlValidRelativeSecurityDescriptor( buf, len, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION ),
+        "valid descriptor with owner and DACL rejected\n" );
+    ok( !RtlValidRelativeSecurityDescriptor( buf, len, GROUP_SECURITY_INFORMATION ), "missing group accepted\n" );
+    ok( !RtlValidRelativeSecurityDescriptor( buf, len, SACL_SECURITY_INFORMATION ), "missing SACL accepted\n" );
+    ok( !RtlValidRelativeSecurityDescriptor( buf, sizeof(*sd_rel) - 1, 0 ), "short length accepted\n" );
+    ok( !RtlValidRelativeSecurityDescriptor( buf, sd_rel->Owner + 4, 0 ), "truncated owner accepted\n" );
+    ok( !RtlValidRelativeSecurityDescriptor( &sd, sizeof(sd), 0 ), "absolute descriptor accepted\n" );
+}
+
 static DWORD (CALLBACK *orig_entry)(HMODULE,DWORD,LPVOID);
 static DWORD *dll_main_data;
 
@@ -5516,6 +5545,7 @@ START_TEST(rtl)
     test_RtlLeaveCriticalSection();
     test_LdrEnumerateLoadedModules();
     test_RtlMakeSelfRelativeSD();
+    test_RtlValidRelativeSecurityDescriptor();
     test_LdrRegisterDllNotification();
     test_DbgPrint();
     test_RtlDestroyHeap();

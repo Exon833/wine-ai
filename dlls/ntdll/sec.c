@@ -544,14 +544,46 @@ BOOLEAN WINAPI RtlValidSecurityDescriptor(PSECURITY_DESCRIPTOR descriptor)
     return sd && sd->Revision == SECURITY_DESCRIPTOR_REVISION;
 }
 
+static BOOL valid_relative_sid( SECURITY_DESCRIPTOR_RELATIVE *sd, ULONG length, DWORD offset )
+{
+    SID *sid = (SID *)((BYTE *)sd + offset);
+
+    return offset <= length - offsetof(SID, SubAuthority) && RtlValidSid( sid ) &&
+           RtlLengthSid( sid ) <= length - offset;
+}
+
+static BOOL valid_relative_acl( SECURITY_DESCRIPTOR_RELATIVE *sd, ULONG length, DWORD offset )
+{
+    ACL *acl = (ACL *)((BYTE *)sd + offset);
+
+    return offset <= length - sizeof(ACL) && acl->AclSize <= length - offset && RtlValidAcl( acl );
+}
+
 /**************************************************************************
  * RtlValidRelativeSecurityDescriptor		[NTDLL.@]
  */
 BOOLEAN WINAPI RtlValidRelativeSecurityDescriptor(PSECURITY_DESCRIPTOR descriptor,
     ULONG length, SECURITY_INFORMATION info)
 {
-    FIXME("%p,%lu,%ld: semi-stub\n", descriptor, length, info);
-    return RtlValidSecurityDescriptor(descriptor) == STATUS_SUCCESS;
+    SECURITY_DESCRIPTOR_RELATIVE *sd = descriptor;
+
+    TRACE("%p,%lu,%#lx\n", descriptor, length, info);
+
+    if (length < sizeof(*sd) || sd->Revision != SECURITY_DESCRIPTOR_REVISION ||
+        !(sd->Control & SE_SELF_RELATIVE))
+        return FALSE;
+    /* every field named in info must be present, every present field must lie inside length */
+    if (sd->Owner ? !valid_relative_sid( sd, length, sd->Owner ) : (info & OWNER_SECURITY_INFORMATION))
+        return FALSE;
+    if (sd->Group ? !valid_relative_sid( sd, length, sd->Group ) : (info & GROUP_SECURITY_INFORMATION))
+        return FALSE;
+    if (!(sd->Control & SE_DACL_PRESENT) ? (info & DACL_SECURITY_INFORMATION) :
+        sd->Dacl && !valid_relative_acl( sd, length, sd->Dacl ))
+        return FALSE;
+    if (!(sd->Control & SE_SACL_PRESENT) ? (info & SACL_SECURITY_INFORMATION) :
+        sd->Sacl && !valid_relative_acl( sd, length, sd->Sacl ))
+        return FALSE;
+    return TRUE;
 }
 
 /**************************************************************************
