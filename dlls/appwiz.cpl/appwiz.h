@@ -24,5 +24,6 @@ typedef enum {
 } addon_t;
 
 BOOL install_addon(addon_t);
+void show_dependency_hint(const WCHAR *names);
 
 extern HINSTANCE hInst;

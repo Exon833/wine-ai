@@ -6,6 +6,7 @@ SOURCES = \
 	addons.c \
 	appwiz.c \
 	appwiz.rc \
-	appwiz.svg
+	appwiz.svg \
+	dephint.c
 
 addons_EXTRADEFS = -DINSTALL_DATADIR="\"${datadir}\""

@@ -54,6 +54,12 @@ STRINGTABLE
     IDS_DOWNLOAD_FAILED "Download failed."
 }
 
+STRINGTABLE
+{
+    IDS_DEPENDENCY_HINT_TITLE "Missing Windows component"
+    IDS_DEPENDENCY_HINT "This program needs Windows components that Wine does not include. Install them with winetricks:\n\n%sThis message is shown once for each component. To turn these hints off, set the DWORD value \"Enabled\" to 0 in HKCU\\Software\\Wine\\DependencyHints"
+}
+
 IDD_MAIN DIALOG 0, 0, 320, 220
 STYLE DS_MODALFRAME | DS_3DLOOK | WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_SYSMENU
 CAPTION "Install/Uninstall"

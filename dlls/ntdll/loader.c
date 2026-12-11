@@ -43,6 +43,7 @@ WINE_DECLARE_DEBUG_CHANNEL(relay);
 WINE_DECLARE_DEBUG_CHANNEL(snoop);
 WINE_DECLARE_DEBUG_CHANNEL(loaddll);
 WINE_DECLARE_DEBUG_CHANNEL(imports);
+WINE_DECLARE_DEBUG_CHANNEL(dephint);
 
 #ifdef _WIN64
 #define DEFAULT_SECURITY_COOKIE_64  (((ULONGLONG)0x00002b99 << 32) | 0x2ddfa232)
@@ -1139,6 +1140,57 @@ void * WINAPI RtlFindExportedRoutineByName( HMODULE module, const char *name )
  * Import the dll specified by the given import descriptor.
  * The loader_section must be locked while calling this function.
  */
+/* wine-ai: static imports of the main program that could not be found, separated by ';' */
+static WCHAR missing_imports[256];
+
+static void record_missing_import( const char *name )
+{
+    size_t length = wcslen( missing_imports ), i;
+
+    /* the name comes from the program's import table and goes on a command line */
+    if (strspn( name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-" ) != strlen( name )) return;
+    if (length + strlen( name ) + 2 > ARRAY_SIZE(missing_imports)) return;
+    if (length) missing_imports[length++] = ';';
+    for (i = 0; name[i]; i++) missing_imports[length++] = (unsigned char)name[i];
+    missing_imports[length] = 0;
+}
+
+/* wine-ai: the process is about to exit because of the missing imports. Start
+ * "control.exe appwiz.cpl dependency_hint:<names>", which tells the user which
+ * winetricks verb provides them, if it knows one. */
+static void start_dependency_hint(void)
+{
+    static const WCHAR control_exe[] = L"C:\\windows\\system32\\control.exe";
+    WCHAR command_line[ARRAY_SIZE(control_exe) + ARRAY_SIZE(missing_imports) + 32];
+    UNICODE_STRING nt_name, image_name, command;
+    RTL_USER_PROCESS_PARAMETERS *params;
+    RTL_USER_PROCESS_INFORMATION info;
+    NTSTATUS status;
+
+    if (!missing_imports[0] || is_prefix_bootstrap) return;
+    wcscpy( command_line, control_exe );
+    wcscat( command_line, L" appwiz.cpl dependency_hint:" );
+    wcscat( command_line, missing_imports );
+    TRACE_(dephint)( "starting %s\n", debugstr_w(command_line) );
+
+    RtlInitUnicodeString( &nt_name, L"\\??\\C:\\windows\\system32\\control.exe" );
+    RtlInitUnicodeString( &image_name, control_exe );
+    RtlInitUnicodeString( &command, command_line );
+    if ((status = RtlCreateProcessParametersEx( &params, &image_name, NULL, NULL, &command, NULL, NULL,
+                                                NULL, NULL, NULL, PROCESS_PARAMS_FLAG_NORMALIZED )))
+        goto done;
+    if (!(status = RtlCreateUserProcess( &nt_name, OBJ_CASE_INSENSITIVE, params, NULL, NULL, NULL,
+                                         FALSE, NULL, NULL, &info )))
+    {
+        NtResumeThread( info.Thread, NULL );
+        NtClose( info.Thread );
+        NtClose( info.Process );
+    }
+    RtlDestroyProcessParameters( params );
+done:
+    if (status) WARN_(dephint)( "could not start the hint helper, status %lx\n", status );
+}
+
 static BOOL import_dll( WINE_MODREF *wm, const IMAGE_IMPORT_DESCRIPTOR *descr, LPCWSTR load_path, WINE_MODREF **pwm )
 {
     HMODULE module = wm->ldr.DllBase;
@@ -1176,8 +1228,13 @@ static BOOL import_dll( WINE_MODREF *wm, const IMAGE_IMPORT_DESCRIPTOR *descr, L
     if (status)
     {
         if (status == STATUS_DLL_NOT_FOUND)
+        {
             ERR("Library %s (which is needed by %s) not found\n",
                 name, debugstr_w(wm->ldr.FullDllName.Buffer));
+            /* only failures while starting the process are fatal; later ones may be handled */
+            if (!imports_fixup_done) record_missing_import( name );
+            else TRACE_(dephint)( "%s is missing after start-up, no hint\n", debugstr_a(name) );
+        }
         else
             ERR("Loading library %s (which is needed by %s) failed (error %lx).\n",
                 name, debugstr_w(wm->ldr.FullDllName.Buffer), status);
@@ -4488,6 +4545,7 @@ void loader_init( CONTEXT *context, void **entry )
         {
             ERR( "Importing dlls for %s failed, status %lx\n",
                  debugstr_w(NtCurrentTeb()->Peb->ProcessParameters->ImagePathName.Buffer), status );
+            start_dependency_hint();
             NtTerminateProcess( GetCurrentProcess(), status );
         }
         imports_fixup_done = TRUE;

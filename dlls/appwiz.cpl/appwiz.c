@@ -961,6 +961,11 @@ static LONG start_params(const WCHAR *params)
         return TRUE;
     }
 
+    if(!wcsncmp(params, L"dependency_hint:", 16)) {
+        show_dependency_hint(params + 16);
+        return TRUE;
+    }
+
     WARN("unknown param %s\n", debugstr_w(params));
     return FALSE;
 }

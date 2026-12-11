@@ -42,6 +42,7 @@
 #include "wine/debug.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL( mscoree );
+WINE_DECLARE_DEBUG_CHANNEL( dephint );
 
 #include "initguid.h"
 
@@ -1420,6 +1421,26 @@ static void FixupVTable(HMODULE hmodule)
         ERR("failed to read CLR headers, hr=%lx\n", hr);
 }
 
+/* wine-ai: a .NET program cannot run because no CLR (e.g. Wine Mono) is installed. Start
+ * "control.exe appwiz.cpl dependency_hint:<version>", which names the winetricks verb. */
+static void start_dependency_hint(ICLRRuntimeInfo *info)
+{
+    WCHAR command_line[64] = L"control.exe appwiz.cpl dependency_hint:";
+    DWORD used = wcslen(command_line), length = ARRAY_SIZE(command_line) - used;
+    STARTUPINFOW startup = { sizeof(startup) };
+    PROCESS_INFORMATION process;
+
+    if (FAILED(ICLRRuntimeInfo_GetVersionString(info, command_line + used, &length))) return;
+    TRACE_(dephint)("starting %s\n", debugstr_w(command_line));
+    if (!CreateProcessW(NULL, command_line, NULL, NULL, FALSE, 0, NULL, NULL, &startup, &process))
+    {
+        WARN_(dephint)("could not start the hint helper, error %lu\n", GetLastError());
+        return;
+    }
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+}
+
 __int32 WINAPI _CorExeMain(void)
 {
     static const WCHAR dotconfig[] = {'.','c','o','n','f','i','g',0};
@@ -1488,6 +1509,7 @@ __int32 WINAPI _CorExeMain(void)
     if (SUCCEEDED(hr))
     {
         hr = ICLRRuntimeInfo_GetRuntimeHost(info, &host);
+        if (hr == CLR_E_SHIM_RUNTIME) start_dependency_hint(info);
 
         if (SUCCEEDED(hr))
             hr = RuntimeHost_GetDefaultDomain(host, config_file, &domain);
