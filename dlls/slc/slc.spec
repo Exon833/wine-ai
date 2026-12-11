@@ -11,7 +11,7 @@
 @ stub SLConsumeWindowsRight
 @ stub SLDepositOfflineConfirmationId
 @ stub SLFireEvent
-@ stub SLGenerateOfflineInstallationId
+@ stdcall SLGenerateOfflineInstallationId(ptr ptr ptr) sppc.SLGenerateOfflineInstallationId
 @ stdcall SLGetApplicationInformation(ptr ptr wstr ptr ptr ptr) sppc.SLGetApplicationInformation
 @ stdcall SLGetApplicationPolicy(ptr wstr ptr ptr ptr) sppc.SLGetApplicationPolicy
 @ stdcall SLGetGenuineInformation(ptr wstr ptr ptr ptr) sppc.SLGetGenuineInformation
@@ -21,7 +21,7 @@
 @ stdcall SLGetLicenseFileId(ptr long ptr ptr) sppc.SLGetLicenseFileId
 @ stdcall SLGetLicenseInformation(ptr ptr wstr ptr ptr ptr) sppc.SLGetLicenseInformation
 @ stdcall SLGetLicensingStatusInformation(ptr ptr ptr wstr ptr ptr) sppc.SLGetLicensingStatusInformation
-@ stub SLGetPKeyId
+@ stdcall SLGetPKeyId(ptr wstr wstr long ptr ptr) sppc.SLGetPKeyId
 @ stdcall SLGetPKeyInformation(ptr ptr wstr ptr ptr ptr) sppc.SLGetPKeyInformation
 @ stdcall SLGetPolicyInformation(ptr wstr ptr ptr ptr) sppc.SLGetPolicyInformation
 @ stdcall SLGetPolicyInformationDWORD(ptr wstr ptr) sppc.SLGetPolicyInformationDWORD
@@ -37,11 +37,11 @@
 @ stub SLInstallSAMLicense
 @ stdcall SLOpen(ptr) sppc.SLOpen
 @ stub SLReArmWindows
-@ stub SLRegisterEvent
+@ stdcall SLRegisterEvent(ptr wstr ptr long) sppc.SLRegisterEvent
 @ stub SLRegisterWindowsEvent
 @ stdcall SLUninstallLicense(ptr ptr) sppc.SLUninstallLicense
 @ stdcall SLUnloadApplicationPolicies(ptr long) sppc.SLUnloadApplicationPolicies
 @ stub SLUninstallProofOfPurchase
 @ stub SLUninstallSAMLicense
-@ stub SLUnregisterEvent
+@ stdcall SLUnregisterEvent(ptr wstr ptr long) sppc.SLUnregisterEvent
 @ stub SLUnregisterWindowsEvent

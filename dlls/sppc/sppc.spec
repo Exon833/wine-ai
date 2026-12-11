@@ -26,12 +26,12 @@
 @ stub SLFireEvent
 @ stub SLGatherMigrationBlob
 @ stub SLGatherMigrationBlobEx
-@ stub SLGenerateOfflineInstallationId
-@ stub SLGenerateOfflineInstallationIdEx
-@ stub SLGetActiveLicenseInfo
+@ stdcall SLGenerateOfflineInstallationId(ptr ptr ptr)
+@ stdcall SLGenerateOfflineInstallationIdEx(ptr ptr ptr ptr)
+@ stdcall SLGetActiveLicenseInfo(ptr ptr ptr ptr)
 @ stdcall SLGetApplicationInformation(ptr ptr wstr ptr ptr ptr)
 @ stdcall SLGetApplicationPolicy(ptr wstr ptr ptr ptr)
-@ stub SLGetAuthenticationResult
+@ stdcall SLGetAuthenticationResult(ptr ptr ptr)
 @ stub SLGetEncryptedPIDEx
 @ stdcall SLGetGenuineInformation(ptr wstr ptr ptr ptr)
 @ stdcall SLGetInstalledProductKeyIds(ptr ptr ptr ptr)
@@ -39,7 +39,7 @@
 @ stdcall SLGetLicenseFileId(ptr long ptr ptr)
 @ stdcall SLGetLicenseInformation(ptr ptr wstr ptr ptr ptr)
 @ stdcall SLGetLicensingStatusInformation(ptr ptr ptr wstr ptr ptr)
-@ stub SLGetPKeyId
+@ stdcall SLGetPKeyId(ptr wstr wstr long ptr ptr)
 @ stdcall SLGetPKeyInformation(ptr ptr wstr ptr ptr ptr)
 @ stdcall SLGetPolicyInformation(ptr wstr ptr ptr ptr)
 @ stdcall SLGetPolicyInformationDWORD(ptr wstr ptr)
@@ -55,13 +55,13 @@
 @ stdcall SLPersistApplicationPolicies(ptr ptr long)
 @ stub SLPersistRTSPayloadOverride
 @ stub SLReArm
-@ stub SLRegisterEvent
+@ stdcall SLRegisterEvent(ptr wstr ptr long)
 @ stub SLRegisterPlugin
-@ stub SLSetAuthenticationData
+@ stdcall SLSetAuthenticationData(ptr long ptr)
 @ stub SLSetCurrentProductKey
 @ stub SLSetGenuineInformation
 @ stdcall SLUninstallLicense(ptr ptr)
 @ stub SLUninstallProofOfPurchase
 @ stdcall SLUnloadApplicationPolicies(ptr long)
-@ stub SLUnregisterEvent
+@ stdcall SLUnregisterEvent(ptr wstr ptr long)
 @ stub SLUnregisterPlugin

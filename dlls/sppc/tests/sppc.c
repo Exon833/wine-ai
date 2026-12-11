@@ -125,6 +125,10 @@ static void test_licence_store(void)
     ok(hr == SL_E_VALUE_NOT_FOUND, "got hr %#lx\n", hr);
     hr = SLUnloadApplicationPolicies(policies, 0);
     ok(hr == S_OK, "got hr %#lx\n", hr);
+    hr = SLSetAuthenticationData(handle, 4, (const BYTE *)"data");
+    ok(hr == S_OK, "got hr %#lx\n", hr);
+    hr = SLGetAuthenticationResult(handle, &size, &data);
+    ok(hr == SL_E_VALUE_NOT_FOUND, "got hr %#lx\n", hr);
 
     hr = SLUninstallLicense(handle, &file_id);
     ok(hr == S_OK, "got hr %#lx\n", hr);

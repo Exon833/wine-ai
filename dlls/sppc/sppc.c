@@ -671,6 +671,67 @@ HRESULT WINAPI SLGetPKeyInformation(HSLC handle, const SLID *pkey, PCWSTR name, 
     return clear_value(type, size, data, SL_E_PKEY_NOT_INSTALLED);
 }
 
+/* nothing validates authentication data, so there is never a result */
+HRESULT WINAPI SLSetAuthenticationData(HSLC handle, UINT size, const BYTE *data)
+{
+    FIXME("(%p %u %p) not validated\n", handle, size, data);
+    return S_OK;
+}
+
+HRESULT WINAPI SLGetAuthenticationResult(HSLC handle, UINT *size, PBYTE *data)
+{
+    TRACE("(%p %p %p)\n", handle, size, data);
+
+    if (!size || !data) return E_INVALIDARG;
+    return clear_value(NULL, size, data, SL_E_VALUE_NOT_FOUND);
+}
+
+HRESULT WINAPI SLGetActiveLicenseInfo(HSLC handle, const SLID *app, UINT *size, PBYTE *data)
+{
+    TRACE("(%p %s %p %p)\n", handle, debugstr_guid(app), size, data);
+
+    if (!size || !data) return E_INVALIDARG;
+    return clear_value(NULL, size, data, SL_E_VALUE_NOT_FOUND);
+}
+
+/* licensing state never changes, so registered events are never signaled */
+HRESULT WINAPI SLRegisterEvent(HSLC handle, PCWSTR name, const SLID *app, HANDLE event)
+{
+    FIXME("(%p %s %s %p) never signaled\n", handle, debugstr_w(name), debugstr_guid(app), event);
+
+    if (!name || !app || !event) return E_INVALIDARG;
+    return S_OK;
+}
+
+HRESULT WINAPI SLUnregisterEvent(HSLC handle, PCWSTR name, const SLID *app, HANDLE event)
+{
+    TRACE("(%p %s %s %p)\n", handle, debugstr_w(name), debugstr_guid(app), event);
+    return S_OK;
+}
+
+/* an installation id is derived from the installed product key, and there are none */
+HRESULT WINAPI SLGenerateOfflineInstallationId(HSLC handle, const SLID *product, PWSTR *id)
+{
+    TRACE("(%p %s %p)\n", handle, debugstr_guid(product), id);
+
+    if (!product || !id) return E_INVALIDARG;
+    *id = NULL;
+    return SL_E_PKEY_NOT_INSTALLED;
+}
+
+HRESULT WINAPI SLGenerateOfflineInstallationIdEx(HSLC handle, const SLID *product, const void *info, PWSTR *id)
+{
+    return SLGenerateOfflineInstallationId(handle, product, id);
+}
+
+HRESULT WINAPI SLGetPKeyId(HSLC handle, PCWSTR algorithm, PCWSTR key, UINT size, const BYTE *data, SLID *pkey_id)
+{
+    FIXME("(%p %s %p %u %p %p) product keys are not supported\n", handle, debugstr_w(algorithm), key, size, data, pkey_id);
+
+    if (!algorithm || !key || !pkey_id) return E_INVALIDARG;
+    return SL_E_INVALID_PKEY;
+}
+
 HRESULT WINAPI SLGetPolicyInformationDWORD(HSLC handle, PCWSTR value_name, DWORD *value)
 {
     TRACE("(%p %s %p)\n", handle, debugstr_w(value_name), value);
