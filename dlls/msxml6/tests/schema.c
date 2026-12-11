@@ -213,6 +213,10 @@ static void test_regex(void)
         { L"\\uCAFE", L"\xCAFE" },
         /* non-BMP character in surrogate pairs: */
         { L"\\uD83D\\uDE00", L"\xD83D\xDE00" },
+        /* escaped characters as range bounds */
+        { L"[\\u0041-\\u005A]+", L"AMZ" },
+        { L"[^\\uFDD0-\\uFDEF\\uFFF9-\\uFFFF]+", L"text" },
+        { L"[\\!-\\%]+", L"!#%" },
         /* "x{,2}" is non-standard and only works on libxml2 <= v2.9.10 */
         { L"x{0,2}", L"x" }
     };
@@ -231,7 +235,7 @@ static void test_regex(void)
         schema = create_document();
         cache = create_cache(&IID_IXMLDOMSchemaCollection);
 
-        hr = validate_regex_document(doc, schema, cache, tests->regex, tests->input);
+        hr = validate_regex_document(doc, schema, cache, test->regex, test->input);
         ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
 
         if (doc)

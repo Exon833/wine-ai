@@ -4895,6 +4895,26 @@ xmlFAParseCharClassEsc(xmlRegParserCtxtPtr ctxt) {
     }
 }
 
+/* Wine: escapes allowed in character ranges, including the non-standard ones MSXML accepts */
+static const char range_escapes[] = "nrtu\\|.-^?*+{}()[]!\"#$%,/:;=>@`~";
+
+/* the character escaped at CUR in a character range, or -1 */
+static int
+xmlFAParseRangeEscape(xmlRegParserCtxtPtr ctxt) {
+    int cur = CUR;
+
+    switch (cur) {
+	case 'n': return 0xA;
+	case 'r': return 0xD;
+	case 't': return 0x9;
+	case 'u': return parse_escaped_codepoint(ctxt);
+    }
+    if (cur && strchr(range_escapes, cur))
+	return cur;
+    ERROR("Invalid escape value");
+    return -1;
+}
+
 /**
  * xmlFAParseCharRange:
  * @ctxt:  a regexp parser context
@@ -4919,19 +4939,8 @@ xmlFAParseCharRange(xmlRegParserCtxtPtr ctxt) {
     cur = CUR;
     if (cur == '\\') {
 	NEXT;
-	cur = CUR;
-	switch (cur) {
-	    case 'n': start = 0xA; break;
-	    case 'r': start = 0xD; break;
-	    case 't': start = 0x9; break;
-	    case '\\': case '|': case '.': case '-': case '^': case '?':
-	    case '*': case '+': case '{': case '}': case '(': case ')':
-	    case '[': case ']':
-		start = cur; break;
-	    default:
-		ERROR("Invalid escape value");
-		return;
-	}
+	if ((start = xmlFAParseRangeEscape(ctxt)) < 0)
+	    return;
 	end = start;
         len = 1;
     } else if ((cur != 0x5B) && (cur != 0x5D)) {
@@ -4964,19 +4973,8 @@ xmlFAParseCharRange(xmlRegParserCtxtPtr ctxt) {
     cur = CUR;
     if (cur == '\\') {
 	NEXT;
-	cur = CUR;
-	switch (cur) {
-	    case 'n': end = 0xA; break;
-	    case 'r': end = 0xD; break;
-	    case 't': end = 0x9; break;
-	    case '\\': case '|': case '.': case '-': case '^': case '?':
-	    case '*': case '+': case '{': case '}': case '(': case ')':
-	    case '[': case ']':
-		end = cur; break;
-	    default:
-		ERROR("Invalid escape value");
-		return;
-	}
+	if ((end = xmlFAParseRangeEscape(ctxt)) < 0)
+	    return;
         len = 1;
     } else if ((cur != '\0') && (cur != 0x5B) && (cur != 0x5D)) {
         len = 4;
@@ -5011,7 +5009,14 @@ static void
 xmlFAParsePosCharGroup(xmlRegParserCtxtPtr ctxt) {
     do {
 	if (CUR == '\\') {
-	    xmlFAParseCharClassEsc(ctxt);
+	    /* Wine: an escaped character can start a range, as in "\\u0041-\\u005A" */
+	    int next = NXT(1) == 'u' ? 6 : 2;
+
+	    if (NXT(1) && strchr(range_escapes, NXT(1)) &&
+	        strnlen((const char *) ctxt->cur, next + 1) > next && NXT(next) == '-')
+	        xmlFAParseCharRange(ctxt);
+	    else
+	        xmlFAParseCharClassEsc(ctxt);
 	} else {
 	    xmlFAParseCharRange(ctxt);
 	}
