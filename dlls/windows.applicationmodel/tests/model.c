@@ -45,6 +45,7 @@
         iface_type iface_type##_iface;                                                              \
         LONG refcount;                                                                              \
         BOOL invoked;                                                                               \
+        AsyncStatus status;                                                                         \
         HANDLE event;                                                                               \
     };                                                                                              \
                                                                                                     \
@@ -82,6 +83,7 @@
         struct name *impl = CONTAINING_RECORD( iface, struct name, iface_type##_iface );            \
         ok( !impl->invoked, "invoked twice\n" );                                                    \
         impl->invoked = TRUE;                                                                       \
+        impl->status = status;                                                                      \
         if (impl->event) SetEvent( impl->event );                                                   \
         return S_OK;                                                                                \
     }                                                                                               \
@@ -434,6 +436,77 @@ static void test_execute_package( IPackage *package )
     winrt_test_exit();
 }
 
+static void test_PackageManager5( IPackageManager *manager )
+{
+    IAsyncOperationWithProgressCompletedHandler_DeploymentResult_DeploymentProgress *handler;
+    IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress *operation;
+    struct async_deployment_result_handler *handler_impl;
+    HRESULT hr, async_hr, extended_hr;
+    IPackageManager5 *manager5;
+    IDeploymentResult2 *result2;
+    IDeploymentResult *result;
+    AsyncStatus async_status;
+    IAsyncInfo *async_info;
+    boolean registered;
+    HANDLE event;
+    HSTRING str;
+    DWORD ret;
+
+    hr = IPackageManager_QueryInterface( manager, &IID_IPackageManager5, (void **)&manager5 );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+
+    hr = WindowsCreateString( L"Wine.Nonexistent_0000000000000", wcslen( L"Wine.Nonexistent_0000000000000" ), &str );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = IPackageManager5_RegisterPackageByFamilyNameAndOptionalPackagesAsync( manager5, str, NULL, DeploymentOptions_None, NULL, NULL, &operation );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    WindowsDeleteString( str );
+    IPackageManager5_Release( manager5 );
+
+    event = CreateEventW( NULL, FALSE, FALSE, NULL );
+    handler = async_deployment_result_handler_create( event );
+    handler_impl = CONTAINING_RECORD( handler, struct async_deployment_result_handler,
+                                      IAsyncOperationWithProgressCompletedHandler_DeploymentResult_DeploymentProgress_iface );
+    hr = IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress_put_Completed( operation, handler );
+    ok( hr == S_OK, "put_Completed returned %#lx\n", hr );
+    ret = WaitForSingleObject( event, 5000 );
+    ok( !ret, "WaitForSingleObject returned %#lx\n", ret );
+    ok( handler_impl->status == Error, "got status %u\n", handler_impl->status );
+    hr = IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress_put_Completed( operation, handler );
+    ok( hr == E_ILLEGAL_DELEGATE_ASSIGNMENT, "put_Completed returned %#lx\n", hr );
+    IAsyncOperationWithProgressCompletedHandler_DeploymentResult_DeploymentProgress_Release( handler );
+    CloseHandle( event );
+
+    hr = IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress_QueryInterface( operation, &IID_IAsyncInfo, (void **)&async_info );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = IAsyncInfo_get_Status( async_info, &async_status );
+    ok( hr == S_OK, "get_Status returned %#lx\n", hr );
+    ok( async_status == Error, "got status %u\n", async_status );
+    hr = IAsyncInfo_get_ErrorCode( async_info, &async_hr );
+    ok( hr == S_OK, "get_ErrorCode returned %#lx\n", hr );
+    ok( async_hr == HRESULT_FROM_WIN32(ERROR_INSTALL_PACKAGE_NOT_FOUND) || broken( FAILED(async_hr) ), "got error %#lx\n", async_hr );
+
+    hr = IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress_GetResults( operation, &result );
+    ok( hr == S_OK, "GetResults returned %#lx\n", hr );
+    hr = IDeploymentResult_get_ExtendedErrorCode( result, &extended_hr );
+    ok( hr == S_OK, "get_ExtendedErrorCode returned %#lx\n", hr );
+    ok( extended_hr == async_hr, "got error %#lx\n", extended_hr );
+    hr = IDeploymentResult_QueryInterface( result, &IID_IDeploymentResult2, (void **)&result2 );
+    ok( hr == S_OK, "QueryInterface returned %#lx\n", hr );
+    registered = TRUE;
+    hr = IDeploymentResult2_get_IsRegistered( result2, &registered );
+    ok( hr == S_OK, "get_IsRegistered returned %#lx\n", hr );
+    ok( !registered, "got IsRegistered %d\n", registered );
+    IDeploymentResult2_Release( result2 );
+    IDeploymentResult_Release( result );
+
+    hr = IAsyncInfo_Close( async_info );
+    ok( hr == S_OK, "Close returned %#lx\n", hr );
+    hr = IAsyncInfo_get_Status( async_info, &async_status );
+    ok( hr == E_ILLEGAL_METHOD_CALL, "get_Status returned %#lx\n", hr );
+    IAsyncInfo_Release( async_info );
+    IAsyncOperationWithProgress_DeploymentResult_DeploymentProgress_Release( operation );
+}
+
 static void test_PackageManager(void)
 {
     static const WCHAR *statics_name = RuntimeClass_Windows_Management_Deployment_PackageManager;
@@ -471,6 +544,7 @@ static void test_PackageManager(void)
     check_interface( inspectable, &IID_IUnknown, TRUE, FALSE );
     check_interface( inspectable, &IID_IInspectable, TRUE, FALSE );
     check_interface( inspectable, &IID_IAgileObject, TRUE, FALSE );
+    check_interface( inspectable, &IID_IPackageManager5, TRUE, FALSE );
     check_interface( inspectable, &IID_IPackageManager6, TRUE, FALSE );
 
     hr = IInspectable_QueryInterface( inspectable, &IID_IPackageManager, (void **)&manager );
@@ -503,6 +577,8 @@ static void test_PackageManager(void)
 
     ref = IPackageManager2_Release( manager2 );
     ok( ref == 2, "got ref %ld.\n", ref );
+
+    test_PackageManager5( manager );
 
     hr = IPackageManager_FindPackages( manager, &packages );
     todo_wine

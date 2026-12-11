@@ -36,8 +36,10 @@ namespace Windows.Management.Deployment {
     typedef struct DeploymentProgress DeploymentProgress;
 
     interface IDeploymentResult;
+    interface IDeploymentResult2;
     interface IPackageManager;
     interface IPackageManager2;
+    interface IPackageManager5;
     interface IPackageManager6;
     interface IPackageUserInformation;
 
@@ -164,6 +166,16 @@ namespace Windows.Management.Deployment {
     }
 
     [
+        contract(Windows.Foundation.UniversalApiContract, 4.0),
+        exclusiveto(Windows.Management.Deployment.DeploymentResult),
+        uuid(fc0e715c-5a01-4bd7-bcf1-381c8c82e04a)
+    ]
+    interface IDeploymentResult2 : IInspectable
+    {
+        [propget] HRESULT IsRegistered([out, retval] boolean *value);
+    }
+
+    [
         contract(Windows.Foundation.UniversalApiContract, 1.0),
         exclusiveto(Windows.Management.Deployment.PackageManager),
         uuid(9a7d4b65-5e8f-4fc7-a2e5-7f6925cb8b53)
@@ -241,6 +253,36 @@ namespace Windows.Management.Deployment {
     }
 
     [
+        contract(Windows.Foundation.UniversalApiContract, 4.0),
+        exclusiveto(Windows.Management.Deployment.PackageManager),
+        uuid(711f3117-1afd-4313-978c-9bb6e1b864a7)
+    ]
+    /* shortcut: volume is a Windows.Management.Deployment.PackageVolume and DebugSettings a
+     * Windows.Management.Deployment.PackageManagerDebugSettings, both declared as IInspectable
+     * until they are implemented */
+    interface IPackageManager5 : IInspectable
+    {
+        [overload("AddPackageAsync")]
+        HRESULT AddPackageToVolumeAndOptionalPackagesAsync([in] Windows.Foundation.Uri *uri, [in] Windows.Foundation.Collections.IIterable<Windows.Foundation.Uri *> *dependencies,
+                                                           [in] Windows.Management.Deployment.DeploymentOptions options, [in] IInspectable *volume,
+                                                           [in] Windows.Foundation.Collections.IIterable<HSTRING> *optional_family_names,
+                                                           [in] Windows.Foundation.Collections.IIterable<Windows.Foundation.Uri *> *external_package_uris,
+                                                           [out, retval] Windows.Foundation.IAsyncOperationWithProgress<Windows.Management.Deployment.DeploymentResult *, Windows.Management.Deployment.DeploymentProgress> **operation);
+        [overload("StagePackageAsync")]
+        HRESULT StagePackageToVolumeAndOptionalPackagesAsync([in] Windows.Foundation.Uri *uri, [in] Windows.Foundation.Collections.IIterable<Windows.Foundation.Uri *> *dependencies,
+                                                             [in] Windows.Management.Deployment.DeploymentOptions options, [in] IInspectable *volume,
+                                                             [in] Windows.Foundation.Collections.IIterable<HSTRING> *optional_family_names,
+                                                             [in] Windows.Foundation.Collections.IIterable<Windows.Foundation.Uri *> *external_package_uris,
+                                                             [out, retval] Windows.Foundation.IAsyncOperationWithProgress<Windows.Management.Deployment.DeploymentResult *, Windows.Management.Deployment.DeploymentProgress> **operation);
+        [overload("RegisterPackageByFamilyNameAsync")]
+        HRESULT RegisterPackageByFamilyNameAndOptionalPackagesAsync([in] HSTRING family_name, [in] Windows.Foundation.Collections.IIterable<HSTRING> *dependency_family_names,
+                                                                    [in] Windows.Management.Deployment.DeploymentOptions options, [in] IInspectable *volume,
+                                                                    [in] Windows.Foundation.Collections.IIterable<HSTRING> *optional_family_names,
+                                                                    [out, retval] Windows.Foundation.IAsyncOperationWithProgress<Windows.Management.Deployment.DeploymentResult *, Windows.Management.Deployment.DeploymentProgress> **operation);
+        [propget] HRESULT DebugSettings([out, retval] IInspectable **value);
+    }
+
+    [
         contract(Windows.Foundation.UniversalApiContract, 5.0),
         exclusiveto(Windows.Management.Deployment.PackageManager),
         uuid(0847e909-53cd-4e4f-832e-57d180f6e447)
@@ -290,7 +332,7 @@ namespace Windows.Management.Deployment {
     runtimeclass DeploymentResult
     {
         [default] interface Windows.Management.Deployment.IDeploymentResult;
-        /* [contract(Windows.Foundation.UniversalApiContract, 4.0)] interface Windows.Management.Deployment.IDeploymentResult2; */
+        [contract(Windows.Foundation.UniversalApiContract, 4.0)] interface Windows.Management.Deployment.IDeploymentResult2;
     }
 
     [
@@ -305,7 +347,7 @@ namespace Windows.Management.Deployment {
         [contract(Windows.Foundation.UniversalApiContract, 1.0)] interface Windows.Management.Deployment.IPackageManager2;
         /* [contract(Windows.Foundation.UniversalApiContract, 1.0)] interface Windows.Management.Deployment.IPackageManager3; */
         /* [contract(Windows.Foundation.UniversalApiContract, 3.0)] interface Windows.Management.Deployment.IPackageManager4; */
-        /* [contract(Windows.Foundation.UniversalApiContract, 4.0)] interface Windows.Management.Deployment.IPackageManager5; */
+        [contract(Windows.Foundation.UniversalApiContract, 4.0)] interface Windows.Management.Deployment.IPackageManager5;
         [contract(Windows.Foundation.UniversalApiContract, 5.0)] interface Windows.Management.Deployment.IPackageManager6;
         /* [contract(Windows.Foundation.UniversalApiContract, 6.0)] interface Windows.Management.Deployment.IPackageManager7; */
         /* [contract(Windows.Foundation.UniversalApiContract, 7.0)] interface Windows.Management.Deployment.IPackageManager8; */
