@@ -847,6 +847,7 @@ SOURCES = \
 	wct.h \
 	wdbgexts.h \
 	weakreference.idl \
+	webauthenticationcoremanagerinterop.idl \
 	webservices.h \
 	websocket.h \
 	werapi.h \

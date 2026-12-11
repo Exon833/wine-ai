@@ -37,6 +37,9 @@ namespace Windows.Security.Authentication.Web.Core {
     interface IWebAuthenticationCoreManagerStatics4;
     interface IWebProviderError;
     interface IWebTokenRequest;
+    interface IWebTokenRequest2;
+    interface IWebTokenRequest3;
+    interface IWebTokenRequestFactory;
     interface IWebTokenRequestResult;
     interface IWebTokenResponse;
 
@@ -50,6 +53,8 @@ namespace Windows.Security.Authentication.Web.Core {
     declare {
         interface Windows.Foundation.AsyncOperationCompletedHandler<Windows.Security.Authentication.Web.Core.FindAllAccountsResult *>;
         interface Windows.Foundation.AsyncOperationCompletedHandler<Windows.Security.Authentication.Web.Core.WebTokenRequestResult *>;
+        interface Windows.Foundation.Collections.IIterable<Windows.Security.Authentication.Web.Core.WebTokenResponse *>;
+        interface Windows.Foundation.Collections.IIterator<Windows.Security.Authentication.Web.Core.WebTokenResponse *>;
         interface Windows.Foundation.Collections.IVectorView<Windows.Security.Authentication.Web.Core.WebTokenResponse *>;
         interface Windows.Foundation.IAsyncOperation<Windows.Security.Authentication.Web.Core.FindAllAccountsResult *>;
         interface Windows.Foundation.IAsyncOperation<Windows.Security.Authentication.Web.Core.WebTokenRequestResult *>;
@@ -182,6 +187,45 @@ namespace Windows.Security.Authentication.Web.Core {
     }
 
     [
+        contract(Windows.Foundation.UniversalApiContract, 2.0),
+        exclusiveto(Windows.Security.Authentication.Web.Core.WebTokenRequest),
+        uuid(d700c079-30c8-4397-9654-961c3be8b855)
+    ]
+    interface IWebTokenRequest2 : IInspectable
+    {
+        [propget] HRESULT AppProperties([out, retval] Windows.Foundation.Collections.IMap<HSTRING, HSTRING> **value);
+    }
+
+    [
+        contract(Windows.Foundation.UniversalApiContract, 4.0),
+        exclusiveto(Windows.Security.Authentication.Web.Core.WebTokenRequest),
+        uuid(5a755b51-3bb1-41a5-a63d-90bc32c7db9a)
+    ]
+    interface IWebTokenRequest3 : IInspectable
+    {
+        [propget] HRESULT CorrelationId([out, retval] HSTRING *value);
+        [propput] HRESULT CorrelationId([in] HSTRING value);
+    }
+
+    [
+        contract(Windows.Foundation.UniversalApiContract, 1.0),
+        exclusiveto(Windows.Security.Authentication.Web.Core.WebTokenRequest),
+        uuid(6cf2141c-0ff0-4c67-b84f-99ddbe4a72c9)
+    ]
+    interface IWebTokenRequestFactory : IInspectable
+    {
+        HRESULT Create([in] Windows.Security.Credentials.WebAccountProvider *provider, [in] HSTRING scope, [in] HSTRING client_id,
+                [out, retval] Windows.Security.Authentication.Web.Core.WebTokenRequest **value);
+        HRESULT CreateWithPromptType([in] Windows.Security.Credentials.WebAccountProvider *provider, [in] HSTRING scope, [in] HSTRING client_id,
+                [in] Windows.Security.Authentication.Web.Core.WebTokenRequestPromptType prompt_type,
+                [out, retval] Windows.Security.Authentication.Web.Core.WebTokenRequest **value);
+        HRESULT CreateWithProvider([in] Windows.Security.Credentials.WebAccountProvider *provider,
+                [out, retval] Windows.Security.Authentication.Web.Core.WebTokenRequest **value);
+        HRESULT CreateWithScope([in] Windows.Security.Credentials.WebAccountProvider *provider, [in] HSTRING scope,
+                [out, retval] Windows.Security.Authentication.Web.Core.WebTokenRequest **value);
+    }
+
+    [
         contract(Windows.Foundation.UniversalApiContract, 1.0),
         exclusiveto(Windows.Security.Authentication.Web.Core.WebTokenRequestResult),
         uuid(c12a8305-d1f8-4483-8d54-38fe292784ff)
@@ -237,12 +281,16 @@ namespace Windows.Security.Authentication.Web.Core {
     }
 
     [
+        activatable(Windows.Security.Authentication.Web.Core.IWebTokenRequestFactory, Windows.Foundation.UniversalApiContract, 1.0),
         contract(Windows.Foundation.UniversalApiContract, 1.0),
-        marshaling_behavior(agile)
+        marshaling_behavior(agile),
+        threading(both)
     ]
     runtimeclass WebTokenRequest
     {
         [default] interface Windows.Security.Authentication.Web.Core.IWebTokenRequest;
+        [contract(Windows.Foundation.UniversalApiContract, 2.0)] interface Windows.Security.Authentication.Web.Core.IWebTokenRequest2;
+        [contract(Windows.Foundation.UniversalApiContract, 4.0)] interface Windows.Security.Authentication.Web.Core.IWebTokenRequest3;
     }
 
     [
