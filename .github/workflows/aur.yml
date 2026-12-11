@@ -44,7 +44,7 @@ jobs:
           namcap PKGBUILD | tee namcap.log && ! grep ' E: ' namcap.log
 
       - name: Build the package
-        if: true  # TEMPORARY: one test run on the PR, reverted before merge
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         # builds origin's stable branch, as the PKGBUILD's source line says
         run: |
           sudo -u builder makepkg -s --noconfirm

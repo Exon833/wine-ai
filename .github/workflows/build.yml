@@ -70,6 +70,8 @@ jobs:
         continue-on-error: true
         timeout-minutes: 60
         env:
+          # the container runs as root, and wine refuses a home owned by the runner user
+          HOME: /root
           WINEDEBUG: err-all,fixme-all
           # no Mono/Gecko install dialogs during wineboot
           WINEDLLOVERRIDES: mscoree,mshtml=
