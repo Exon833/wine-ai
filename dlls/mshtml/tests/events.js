@@ -848,6 +848,7 @@ sync_test("keyboard_event", function() {
     ok(e.detail === 0, "detail = " + e.detail);
     ok(e.which === 0, "which = " + e.which);
     ok(e.locale === "", "locale = " + e.locale);
+    ok(e["char"] === null, "char = " + e["char"]);
 });
 
 sync_test("custom_event", function() {

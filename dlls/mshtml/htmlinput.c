@@ -1327,6 +1327,33 @@ static HRESULT WINAPI HTMLInputElement_private_get_formTarget(IWineHTMLInputPriv
     return E_NOTIMPL;
 }
 
+static HRESULT WINAPI HTMLInputElement_private_put_placeholder(IWineHTMLInputPrivate *iface, BSTR v)
+{
+    HTMLInputElement *This = impl_from_IWineHTMLInputPrivateVtbl(iface);
+    nsAString placeholder_str;
+    nsresult nsres;
+
+    TRACE("(%p)->(%s)\n", This, debugstr_w(v));
+
+    nsAString_InitDepend(&placeholder_str, v);
+    nsres = nsIDOMHTMLInputElement_SetPlaceholder(This->nsinput, &placeholder_str);
+    nsAString_Finish(&placeholder_str);
+    return map_nsresult(nsres);
+}
+
+static HRESULT WINAPI HTMLInputElement_private_get_placeholder(IWineHTMLInputPrivate *iface, BSTR *ret)
+{
+    HTMLInputElement *This = impl_from_IWineHTMLInputPrivateVtbl(iface);
+    nsAString placeholder_str;
+    nsresult nsres;
+
+    TRACE("(%p)->(%p)\n", This, ret);
+
+    nsAString_Init(&placeholder_str, NULL);
+    nsres = nsIDOMHTMLInputElement_GetPlaceholder(This->nsinput, &placeholder_str);
+    return return_nsstr(nsres, &placeholder_str, ret);
+}
+
 static const IWineHTMLInputPrivateVtbl WineHTMLInputPrivateVtbl = {
     HTMLInputElement_private_QueryInterface,
     HTMLInputElement_private_AddRef,
@@ -1351,7 +1378,9 @@ static const IWineHTMLInputPrivateVtbl WineHTMLInputPrivateVtbl = {
     HTMLInputElement_private_put_formNoValidate,
     HTMLInputElement_private_get_formNoValidate,
     HTMLInputElement_private_put_formTarget,
-    HTMLInputElement_private_get_formTarget
+    HTMLInputElement_private_get_formTarget,
+    HTMLInputElement_private_put_placeholder,
+    HTMLInputElement_private_get_placeholder
 };
 
 static inline HTMLInputElement *impl_from_HTMLDOMNode(HTMLDOMNode *iface)
@@ -1954,6 +1983,17 @@ static HRESULT WINAPI HTMLButtonElement_private_get_formTarget(IWineHTMLInputPri
     return E_NOTIMPL;
 }
 
+/* Buttons have no placeholder; the property is hidden from script for them. */
+static HRESULT WINAPI HTMLButtonElement_private_put_placeholder(IWineHTMLInputPrivate *iface, BSTR v)
+{
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI HTMLButtonElement_private_get_placeholder(IWineHTMLInputPrivate *iface, BSTR *ret)
+{
+    return E_NOTIMPL;
+}
+
 static const IWineHTMLInputPrivateVtbl WineHTMLButtonInputPrivateVtbl = {
     HTMLButtonElement_private_QueryInterface,
     HTMLButtonElement_private_AddRef,
@@ -1978,7 +2018,9 @@ static const IWineHTMLInputPrivateVtbl WineHTMLButtonInputPrivateVtbl = {
     HTMLButtonElement_private_put_formNoValidate,
     HTMLButtonElement_private_get_formNoValidate,
     HTMLButtonElement_private_put_formTarget,
-    HTMLButtonElement_private_get_formTarget
+    HTMLButtonElement_private_get_formTarget,
+    HTMLButtonElement_private_put_placeholder,
+    HTMLButtonElement_private_get_placeholder
 };
 
 static inline HTMLButtonElement *button_from_HTMLDOMNode(HTMLDOMNode *iface)
@@ -2054,9 +2096,13 @@ static void HTMLButtonElement_init_dispex_info(dispex_data_t *info, compat_mode_
         {DISPID_IHTMLBUTTONELEMENT_STATUS, .noattr = TRUE},
         {DISPID_UNKNOWN}
     };
+    static const dispex_hook_t private_hooks[] = {
+        {DISPID_IWINEHTMLINPUTPRIVATE_PLACEHOLDER}, /* input and textarea only */
+        {DISPID_UNKNOWN}
+    };
     dispex_info_add_interface(info, IHTMLButtonElement_tid, button_hooks);
     if(mode >= COMPAT_MODE_IE10)
-        dispex_info_add_interface(info, IWineHTMLInputPrivate_tid, NULL);
+        dispex_info_add_interface(info, IWineHTMLInputPrivate_tid, private_hooks);
 
     HTMLElement_init_dispex_info(info, mode);
 }
