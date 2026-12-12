@@ -57,7 +57,7 @@ STRINGTABLE
 STRINGTABLE
 {
     IDS_DEPENDENCY_HINT_TITLE "Missing Windows component"
-    IDS_DEPENDENCY_HINT "This program needs Windows components that Wine does not include. Install them with winetricks:\n\n%sThis message is shown once for each component. To turn these hints off, set the DWORD value \"Enabled\" to 0 in HKCU\\Software\\Wine\\DependencyHints"
+    IDS_DEPENDENCY_HINT "This program needs Windows components that Wine does not include. Install them with winetricks:\n\n%swinetricks downloads these from their publishers, and their licence terms apply. This message is shown once for each component. To turn these hints off, set the DWORD value \"Enabled\" to 0 in HKCU\\Software\\Wine\\DependencyHints"
 }
 
 IDD_MAIN DIALOG 0, 0, 320, 220
