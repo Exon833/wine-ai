@@ -16,7 +16,8 @@
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
  */
 
-/* C++ overloads get distinct C names here; the vtable order follows the native one. */
+/* C++ overloads get distinct C names here; the method order is that of the public
+ * ID2D1SvgDocument/ID2D1SvgElement API reference: https://learn.microsoft.com/en-us/windows/win32/api/d2d1svg/ */
 
 import "d2d1_1.idl";
 

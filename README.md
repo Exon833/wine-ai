@@ -6,6 +6,9 @@
 > endorsed by WineHQ or the Wine project, and none of its code is ever submitted
 > upstream: WineHQ does not accept AI-generated code.
 > **Report problems here, not to WineHQ.**
+> Microsoft, Windows and Office are trademarks of the Microsoft group of companies;
+> Ableton Live, Revit, Roblox and ASIO (Steinberg) are trademarks of their owners.
+> wine-ai is not affiliated with or endorsed by any of them.
 > The rest of this file, from "INTRODUCTION" on, is Wine's own README.
 
 ### What it adds

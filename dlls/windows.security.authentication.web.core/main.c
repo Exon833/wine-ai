@@ -27,8 +27,8 @@
 WINE_DEFAULT_DEBUG_CHANNEL(webauth);
 
 /* The only provider is Microsoft Entra ID (work or school accounts), served by aad.c.
- * Microsoft account (consumers) and other providers are looked up as NULL, like on
- * Windows without such a provider. */
+ * Microsoft account (consumers) and other providers are looked up as NULL, as wine-ai
+ * has no provider for them. */
 
 static const WCHAR aad_provider_id[] = L"https://login.microsoft.com";
 static const WCHAR aad_authority_url[] = L"https://login.microsoftonline.com/";
@@ -557,7 +557,8 @@ static HRESULT WINAPI statics4_FindAllAccountsWithClientIdAsync( IWebAuthenticat
                                                                  HSTRING client_id, IAsyncOperation_FindAllAccountsResult **operation )
 {
     TRACE( "iface %p, provider %p, client_id %s, operation %p.\n", iface, provider, debugstr_hstring( client_id ), operation );
-    /* accounts are shared between clients, as with the Windows Entra ID provider */
+    /* accounts are shared between clients: the broker offers every app the accounts already signed in,
+     * https://learn.microsoft.com/en-us/entra/msal/dotnet/acquiring-tokens/desktop-mobile/wam#what-is-a-broker */
     return find_accounts_async( provider, NULL, &IID_IAsyncOperation_FindAllAccountsResult, find_all_accounts_callback,
                                 (IAsyncOperation_IInspectable **)operation );
 }

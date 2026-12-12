@@ -1072,6 +1072,9 @@ static HRESULT process_token_response( struct context *ctx, const WCHAR *json, s
     add_prop( result, L"UPN", claims.upn );
     add_prop( result, L"OID", claims.oid );
     add_prop( result, L"DisplayName", claims.name );
+    /* MSAL.NET (MIT) reads wamcompat_id_token, wamcompat_client_info and wamcompat_scopes from WAM responses:
+     * https://github.com/AzureAD/microsoft-authentication-library-for-dotnet/blob/4.50.0/src/client/Microsoft.Identity.Client/Platforms/Features/WamBroker/AadPlugin.cs
+     * No public source names wamcompat_expires_on; it only follows the same naming. */
     add_prop( result, L"wamcompat_id_token", id_token );
     add_prop( result, L"wamcompat_client_info", client_info );
     add_prop( result, L"wamcompat_scopes", scope ? scope : ctx->resource ? ctx->resource : ctx->scope );
@@ -1113,7 +1116,10 @@ HRESULT aad_acquire_token( const struct aad_request *request, struct aad_result 
            request->force_prompt );
 
     memset( result, 0, sizeof(*result) );
-    /* like the Windows broker, an interactive request for a known account only shows UI when the cache can't serve it */
+    /* an interactive request for a known account only shows UI when the cache can't serve it; RequestTokenAsync
+     * prompts "if necessary" and only ForceAuthentication always does:
+     * https://learn.microsoft.com/en-us/uwp/api/windows.security.authentication.web.core.webauthenticationcoremanager.requesttokenasync
+     * https://learn.microsoft.com/en-us/uwp/api/windows.security.authentication.web.core.webtokenrequestprompttype */
     if (request->interactive && !request->force_prompt && request->account_id)
     {
         struct aad_request silent = *request;
