@@ -1,5 +1,5 @@
 /*
- * Wine ASIO Driver, resources
+ * Wine-AI JACK Driver, resources
  *
  * Copyright 2026 wine-ai contributors
  *
@@ -26,7 +26,7 @@ LANGUAGE LANG_ENGLISH, SUBLANG_DEFAULT
 
 IDD_PANEL DIALOGEX 0, 0, 200, 76
 STYLE DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "Wine ASIO Driver"
+CAPTION "Wine-AI JACK Driver"
 FONT 8, "MS Shell Dlg"
 {
     LTEXT           "Buffer size:", -1, 7, 9, 50, 8

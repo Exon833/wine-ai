@@ -10,7 +10,7 @@
 
 ### What it adds
 All changes are general Wine fixes, never tied to one program.
-- **ASIO driver** ("Wine ASIO Driver") that runs over JACK / pipewire-jack, with real-time
+- **ASIO driver** ("Wine-AI JACK Driver") that runs over JACK / pipewire-jack, with real-time
   scheduling for time-critical and MMCSS ("Pro Audio") threads, for low-latency DAWs.
 - **Dark mode**: follows the desktop's light/dark setting, with dark menus, title bars and
   common controls for programs that ask for it.

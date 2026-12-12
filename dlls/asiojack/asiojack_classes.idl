@@ -1,5 +1,5 @@
 /*
- * Wine ASIO Driver, COM class
+ * Wine-AI JACK Driver, COM class
  *
  * Copyright 2026 wine-ai contributors
  *
@@ -21,7 +21,7 @@
 #pragma makedep header register
 
 [
-    helpstring("Wine ASIO Driver"),
+    helpstring("Wine-AI JACK Driver"),
     threading(apartment),
     uuid(1a922d02-1da5-4ee1-98ac-f87eae901e30)
 ]

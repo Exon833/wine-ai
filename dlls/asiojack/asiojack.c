@@ -1,5 +1,5 @@
 /*
- * Wine ASIO Driver: an ASIO driver over JACK
+ * Wine-AI JACK Driver: an ASIO-compatible driver over JACK
  *
  * Copyright 2026 wine-ai contributors
  *
@@ -19,7 +19,8 @@
  */
 
 /* ASIO is a registered trademark of Steinberg Media Technologies GmbH.
- * The ASIO types and constants below are written from public descriptions, e.g.
+ * The struct layouts and constants below are interface facts for interoperability,
+ * written from public descriptions, e.g.
  * https://docs.rs/asio-sys/0.3.0/src/asio_sys/bindings/mod.rs.html (struct layouts, selectors),
  * https://docs.rs/asio-sys/0.3.0/src/asio_sys/bindings/errors.rs.html (error codes) and
  * https://www.un4seen.com/doc/bassasio/BASS_ASIO_Future.html (future() selectors). */
@@ -258,7 +259,7 @@ DEFINE_THISCALL_WRAPPER(asio_getDriverName, 8)
 void __thiscall asio_getDriverName( struct asio *This, char *name )
 {
     TRACE( "%p, %p\n", This, name );
-    strcpy( name, "Wine ASIO Driver" );
+    strcpy( name, "Wine-AI JACK Driver" );
 }
 
 DEFINE_THISCALL_WRAPPER(asio_getDriverVersion, 4)
