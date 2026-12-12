@@ -1739,6 +1739,121 @@ static void test_wintrust_digest(void)
     }
 }
 
+/* Signs data as content_oid; without a cert the SignedData has no signers. */
+static CRYPT_DATA_BLOB sign_data(HCRYPTPROV prov, PCCERT_CONTEXT cert, const char *content_oid,
+ const BYTE *data, DWORD size, CRYPT_ATTRIBUTE *unauth_attr)
+{
+    CMSG_SIGNER_ENCODE_INFO signer = { sizeof(signer), NULL, prov, AT_SIGNATURE, { (char *)szOID_OIWSEC_sha1 } };
+    CERT_BLOB cert_blob = { 0 };
+    CMSG_SIGNED_ENCODE_INFO info = { sizeof(info), !!cert, &signer, !!cert, &cert_blob };
+    CRYPT_DATA_BLOB signed_data = { 0 };
+    HCRYPTMSG msg;
+
+    if (cert)
+    {
+        signer.pCertInfo = cert->pCertInfo;
+        cert_blob.cbData = cert->cbCertEncoded;
+        cert_blob.pbData = cert->pbCertEncoded;
+    }
+    signer.cUnauthAttr = !!unauth_attr;
+    signer.rgUnauthAttr = unauth_attr;
+    msg = CryptMsgOpenToEncode(X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, 0, CMSG_SIGNED, &info,
+     (char *)content_oid, NULL);
+    ok(msg && CryptMsgUpdate(msg, data, size, TRUE) &&
+     CryptMsgGetParam(msg, CMSG_CONTENT_PARAM, 0, NULL, &signed_data.cbData) &&
+     (signed_data.pbData = malloc(signed_data.cbData)) &&
+     CryptMsgGetParam(msg, CMSG_CONTENT_PARAM, 0, signed_data.pbData, &signed_data.cbData),
+     "failed to sign, error %#lx\n", GetLastError());
+    CryptMsgClose(msg);
+    return signed_data;
+}
+
+/* The signing time may come only from an RFC 3161 timestamp token that a trusted time stamping authority
+ * signed for this very signature: https://www.rfc-editor.org/rfc/rfc3161 */
+static void test_rfc3161_timestamps(WINTRUST_DATA *data, WINTRUST_BLOB_INFO *blob)
+{
+    static GUID WVTPolicyGUID = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    /* TSTInfo { version 1, policy 1.2.3, messageImprint { sha1, hash at offset 24 }, serialNumber 1,
+     * genTime 2001-01-01 } */
+    BYTE tst_info[64] = { 0x30,0x3e, 0x02,0x01,0x01, 0x06,0x02,0x2a,0x03,
+     0x30,0x21, 0x30,0x09,0x06,0x05,0x2b,0x0e,0x03,0x02,0x1a,0x05,0x00, 0x04,0x14 };
+    static const BYTE tst_info_tail[] = { 0x02,0x01,0x01, 0x18,0x0f,
+     '2','0','0','1','0','1','0','1','0','0','0','0','0','0','Z' };
+    SPC_INDIRECT_DATA_CONTENT indirect = { { (char *)SPC_PE_IMAGE_DATA_OBJID, { 2, (BYTE *)"\x05\x00" } },
+     { (char *)szOID_OIWSEC_sha1 } };
+    BYTE digest[20], name_buffer[64], encrypted_digest[256], *indirect_encoded = NULL;
+    DWORD digest_size = sizeof(digest), name_size = sizeof(name_buffer), indirect_size, size, i;
+    CRYPT_DATA_BLOB token, unstamped, stamped;
+    CRYPT_ATTRIBUTE timestamp = { (char *)"1.3.6.1.4.1.311.3.3.1", 1, &token };
+    CERT_NAME_BLOB name = { 0, name_buffer };
+    CRYPT_PROVIDER_SGNR *signer;
+    PCCERT_CONTEXT cert = NULL;
+    HCRYPTPROV prov;
+    HCRYPTKEY key;
+    SYSTEMTIME token_systemtime = { 2001, 1, 1, 1 };
+    FILETIME token_time;
+    HCRYPTMSG msg;
+    LONG status;
+
+    SystemTimeToFileTime(&token_systemtime, &token_time);
+    memcpy(tst_info + 44, tst_info_tail, sizeof(tst_info_tail));
+    CryptAcquireContextW(&prov, L"wintrust_rfc3161_test", NULL, PROV_RSA_FULL, CRYPT_DELETEKEYSET);
+    if (!CryptAcquireContextW(&prov, L"wintrust_rfc3161_test", NULL, PROV_RSA_FULL, CRYPT_NEWKEYSET))
+    {
+        skip("Cannot create a key container, error %#lx\n", GetLastError());
+        return;
+    }
+    ok(CryptGenKey(prov, AT_SIGNATURE, 0, &key) &&
+     CertStrToNameA(X509_ASN_ENCODING, "CN=RFC 3161 test", CERT_X500_NAME_STR, NULL, name_buffer, &name_size, NULL) &&
+     (name.cbData = name_size) &&
+     (cert = CertCreateSelfSignCertificate(prov, &name, 0, NULL, NULL, NULL, NULL, NULL)) &&
+     CryptHashCertificate(0, CALG_SHA1, 0, blob->pbMemObject, blob->cbMemObject, digest, &digest_size) &&
+     (indirect.Digest.cbData = digest_size) && (indirect.Digest.pbData = digest) &&
+     CryptEncodeObjectEx(X509_ASN_ENCODING, SPC_INDIRECT_DATA_CONTENT_STRUCT, &indirect, CRYPT_ENCODE_ALLOC_FLAG,
+     NULL, &indirect_encoded, &indirect_size), "failed to set up the signer, error %#lx\n", GetLastError());
+    if (!cert || !indirect_encoded)
+        goto done;
+
+    /* The imprint of a timestamp is the hash of the signature value it stamps. */
+    unstamped = sign_data(prov, cert, SPC_INDIRECT_DATA_OBJID, indirect_encoded, indirect_size, NULL);
+    msg = CryptMsgOpenToDecode(X509_ASN_ENCODING | PKCS_7_ASN_ENCODING, 0, 0, 0, NULL, NULL);
+    size = sizeof(encrypted_digest);
+    digest_size = 20;
+    ok(CryptMsgUpdate(msg, unstamped.pbData, unstamped.cbData, TRUE) &&
+     CryptMsgGetParam(msg, CMSG_ENCRYPTED_DIGEST, 0, encrypted_digest, &size) &&
+     CryptHashCertificate(0, CALG_SHA1, 0, encrypted_digest, size, tst_info + 24, &digest_size),
+     "failed to hash the signature, error %#lx\n", GetLastError());
+    CryptMsgClose(msg);
+    free(unstamped.pbData);
+
+    for (i = 0; i < 2; i++)
+    {
+        winetest_push_context("%s token", i ? "untrusted" : "unsigned");
+        token = sign_data(prov, i ? cert : NULL, "1.2.840.113549.1.9.16.1.4", tst_info, 0x40, NULL);
+        stamped = sign_data(prov, cert, SPC_INDIRECT_DATA_OBJID, indirect_encoded, indirect_size, &timestamp);
+        blob->cbMemSignedMsg = stamped.cbData;
+        blob->pbMemSignedMsg = stamped.pbData;
+        data->dwStateAction = WTD_STATEACTION_VERIFY;
+        status = WinVerifyTrust(NULL, &WVTPolicyGUID, data);
+        signer = WTHelperGetProvSignerFromChain(WTHelperProvDataFromStateData(data->hWVTStateData), 0, FALSE, 0);
+        ok(signer != NULL, "no signer, status %08lx\n", status);
+        if (signer)
+            ok(CompareFileTime(&signer->sftVerifyAsOf, &token_time), "the token's time was used\n");
+        data->dwStateAction = WTD_STATEACTION_CLOSE;
+        WinVerifyTrust(NULL, &WVTPolicyGUID, data);
+        data->dwStateAction = WTD_STATEACTION_IGNORE;
+        free(stamped.pbData);
+        free(token.pbData);
+        winetest_pop_context();
+    }
+
+done:
+    LocalFree(indirect_encoded);
+    CertFreeCertificateContext(cert);
+    CryptReleaseContext(prov, 0);
+    CryptAcquireContextW(&prov, L"wintrust_rfc3161_test", NULL, PROV_RSA_FULL, CRYPT_DELETEKEYSET);
+}
+
 static void test_wintrust_blob(void)
 {
     static GUID WVTPolicyGUID = WINTRUST_ACTION_GENERIC_VERIFY_V2;
@@ -1800,6 +1915,9 @@ static void test_wintrust_blob(void)
     content[19] ^= 0xff;
     status = WinVerifyTrust(NULL, &WVTPolicyGUID, &data);
     ok(status == TRUST_E_BAD_DIGEST, "tampered blob: got %08lx\n", status);
+
+    content[19] ^= 0xff;
+    test_rfc3161_timestamps(&data, &blob);
 
     CryptSIPRemoveProvider(&test_subject); /* fails on the IsMyFileType keys this SIP lacks */
     DeleteFileW(dll_path); /* fails while crypt32 keeps the SIP loaded */

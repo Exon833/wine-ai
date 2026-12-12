@@ -6291,6 +6291,10 @@ static void test_option_inheritance(void)
     ret = WinHttpSetOption(ses, WINHTTP_OPTION_IPV6_FAST_FALLBACK, &enable, sizeof(enable));
     ok(ret, "set WINHTTP_OPTION_IPV6_FAST_FALLBACK failed, error: %lu\n", GetLastError());
 
+    SetLastError(0xdeadbeef);
+    ret = WinHttpSetOption(ses, WINHTTP_OPTION_ENABLE_HTTP2_PLUS_CLIENT_CERT, &enable, 1);
+    ok(!ret && GetLastError() == ERROR_INSUFFICIENT_BUFFER, "got %d, error %lu\n", ret, GetLastError());
+
     opt = WINHTTP_AUTOLOGON_SECURITY_LEVEL_LOW;
     size = sizeof(opt);
     ret = WinHttpSetOption(ses, WINHTTP_OPTION_AUTOLOGON_POLICY, &opt, size);

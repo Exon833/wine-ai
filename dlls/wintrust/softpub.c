@@ -610,6 +610,8 @@ static DWORD SOFTPUB_LoadBlobMessage(CRYPT_PROVIDER_DATA *data)
 
     if (!info)
         return ERROR_INVALID_PARAMETER;
+    /* without a trusted timestamp a blob's signature is checked at the current time, not at 1601 */
+    GetSystemTimeAsFileTime(&data->sftSystemTime);
     data->pPDSip->gSubject = info->gSubject;
     if ((err = SOFTPUB_GetSIP(data)))
         return err;
@@ -747,10 +749,47 @@ static LPCSTR filetime_to_str(const FILETIME *time)
 
 #define szOID_RFC3161_counterSign "1.3.6.1.4.1.311.3.3.1"
 
-/* RFC 3161 timestamp token: a SignedData whose content is a TSTInfo, genTime is its 5th field */
-static BOOL WINTRUST_GetTimeFromRFC3161(const CRYPT_ATTR_BLOB *token, FILETIME *time)
+/* RFC 3161 appendix A: the token's messageImprint is { hashAlgorithm, hashedMessage } of our signature value */
+static BOOL WINTRUST_ImprintMatchesSignature(const CRYPT_DER_BLOB *imprint, const CRYPT_DATA_BLOB *signature)
 {
     static const DWORD encoding = X509_ASN_ENCODING | PKCS_7_ASN_ENCODING;
+    CRYPT_SEQUENCE_OF_ANY *fields = NULL, *algorithm = NULL;
+    CRYPT_DATA_BLOB *hashed_message = NULL;
+    const CRYPT_OID_INFO *hash_info;
+    BYTE hash[64];
+    DWORD size, hash_size = sizeof(hash);
+    char **hash_oid = NULL;
+    BOOL ret;
+
+    ret = CryptDecodeObjectEx(encoding, X509_SEQUENCE_OF_ANY, imprint->pbData, imprint->cbData,
+     CRYPT_DECODE_ALLOC_FLAG, NULL, &fields, &size) && fields->cValue == 2 &&
+     CryptDecodeObjectEx(encoding, X509_SEQUENCE_OF_ANY, fields->rgValue[0].pbData, fields->rgValue[0].cbData,
+     CRYPT_DECODE_ALLOC_FLAG, NULL, &algorithm, &size) && algorithm->cValue &&
+     CryptDecodeObjectEx(encoding, X509_OBJECT_IDENTIFIER, algorithm->rgValue[0].pbData,
+     algorithm->rgValue[0].cbData, CRYPT_DECODE_ALLOC_FLAG, NULL, &hash_oid, &size) &&
+     CryptDecodeObjectEx(encoding, X509_OCTET_STRING, fields->rgValue[1].pbData, fields->rgValue[1].cbData,
+     CRYPT_DECODE_ALLOC_FLAG, NULL, &hashed_message, &size) &&
+     (hash_info = CryptFindOIDInfo(CRYPT_OID_INFO_OID_KEY, *hash_oid, CRYPT_HASH_ALG_OID_GROUP_ID)) &&
+     CryptHashCertificate(0, hash_info->Algid, 0, signature->pbData, signature->cbData, hash, &hash_size) &&
+     hashed_message->cbData == hash_size && !memcmp(hashed_message->pbData, hash, hash_size);
+    LocalFree(hashed_message);
+    LocalFree(hash_oid);
+    LocalFree(algorithm);
+    LocalFree(fields);
+    return ret;
+}
+
+/* RFC 3161 timestamp token: a SignedData whose content is a TSTInfo. Its genTime (5th field) is used only when
+ * the token's signature verifies, its signer chains to a trusted root for time stamping at that time and its
+ * messageImprint (3rd field) matches: https://www.rfc-editor.org/rfc/rfc3161 sections 2.3, 2.4.2, appendix A */
+static BOOL WINTRUST_GetTimeFromRFC3161(const CRYPT_ATTR_BLOB *token, const CRYPT_DATA_BLOB *signature,
+ FILETIME *time)
+{
+    static const DWORD encoding = X509_ASN_ENCODING | PKCS_7_ASN_ENCODING;
+    static char *timestamp_usage = (char *)szOID_PKIX_KP_TIMESTAMP_SIGNING;
+    CERT_CHAIN_PARA chain_para = { sizeof(chain_para), { USAGE_MATCH_TYPE_AND, { 1, &timestamp_usage } } };
+    PCCERT_CHAIN_CONTEXT chain = NULL;
+    PCCERT_CONTEXT signer = NULL;
     CRYPT_SEQUENCE_OF_ANY *tst = NULL;
     CRYPT_DATA_BLOB *octets = NULL;
     DWORD size = 0, time_size = sizeof(*time);
@@ -761,6 +800,7 @@ static BOOL WINTRUST_GetTimeFromRFC3161(const CRYPT_ATTR_BLOB *token, FILETIME *
     if (!(msg = CryptMsgOpenToDecode(encoding, 0, 0, 0, NULL, NULL)))
         return FALSE;
     if (CryptMsgUpdate(msg, token->pbData, token->cbData, TRUE) &&
+        CryptMsgGetAndVerifySigner(msg, 0, NULL, 0, &signer, NULL) &&
         CryptMsgGetParam(msg, CMSG_CONTENT_PARAM, 0, NULL, &size) &&
         (content = malloc(size)) &&
         CryptMsgGetParam(msg, CMSG_CONTENT_PARAM, 0, content, &size))
@@ -774,9 +814,14 @@ static BOOL WINTRUST_GetTimeFromRFC3161(const CRYPT_ATTR_BLOB *token, FILETIME *
         else
             ret = CryptDecodeObjectEx(encoding, X509_SEQUENCE_OF_ANY, content, size,
              CRYPT_DECODE_ALLOC_FLAG, NULL, &tst, &size);
-        ret = ret && tst->cValue > 4 && CryptDecodeObjectEx(encoding, X509_CHOICE_OF_TIME,
-         tst->rgValue[4].pbData, tst->rgValue[4].cbData, 0, NULL, time, &time_size);
+        ret = ret && tst->cValue > 4 && WINTRUST_ImprintMatchesSignature(&tst->rgValue[2], signature) &&
+         CryptDecodeObjectEx(encoding, X509_CHOICE_OF_TIME, tst->rgValue[4].pbData, tst->rgValue[4].cbData,
+         0, NULL, time, &time_size) &&
+         CertGetCertificateChain(NULL, signer, time, signer->hCertStore, &chain_para, 0, NULL, &chain) &&
+         !chain->TrustStatus.dwErrorStatus;
     }
+    if (chain) CertFreeCertificateChain(chain);
+    CertFreeCertificateContext(signer);
     LocalFree(tst);
     LocalFree(octets);
     free(content);
@@ -824,9 +869,8 @@ static FILETIME WINTRUST_GetTimeFromSigner(const CRYPT_PROVIDER_DATA *data,
             const CRYPT_ATTRIBUTE *attr = &signerInfo->UnauthAttrs.rgAttr[i];
             DWORD j;
 
-            /* FIXME: need to verify the timestamp signature too */
             for (j = 0; !foundTimeStamp && j < attr->cValue; j++)
-                foundTimeStamp = WINTRUST_GetTimeFromRFC3161(&attr->rgValue[j], &time);
+                foundTimeStamp = WINTRUST_GetTimeFromRFC3161(&attr->rgValue[j], &signerInfo->EncryptedHash, &time);
         }
     }
     if (!foundTimeStamp)
