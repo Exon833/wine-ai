@@ -44,6 +44,7 @@
 #include "exdispid.h"
 
 #include "aad.h"
+#include "unixlib.h"
 #include "wine/debug.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(webauth);
@@ -461,33 +462,6 @@ static WCHAR *load_account_value( const WCHAR *account_id, const WCHAR *name )
     return ret;
 }
 
-static WCHAR *load_refresh_token( const WCHAR *account_id, const WCHAR *client_id )
-{
-    HKEY key = open_account_key( account_id, FALSE );
-    DATA_BLOB in = {0}, out = {0}, entropy = { wcslen( client_id ) * sizeof(WCHAR), (BYTE *)client_id };
-    WCHAR *ret = NULL;
-
-    if (!key) return NULL;
-    if (!RegGetValueW( key, L"RefreshTokens", client_id, RRF_RT_REG_BINARY, NULL, NULL, &in.cbData )
-        && (in.pbData = malloc( in.cbData ))
-        && !RegGetValueW( key, L"RefreshTokens", client_id, RRF_RT_REG_BINARY, NULL, in.pbData, &in.cbData )
-        && CryptUnprotectData( &in, NULL, &entropy, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &out ))
-    {
-        if ((ret = malloc( out.cbData + sizeof(WCHAR) )))
-        {
-            memcpy( ret, out.pbData, out.cbData );
-            ret[out.cbData / sizeof(WCHAR)] = 0;
-        }
-        SecureZeroMemory( out.pbData, out.cbData );
-        LocalFree( out.pbData );
-    }
-    free( in.pbData );
-    RegCloseKey( key );
-    TRACE( "account %s client %s: refresh token length %Iu\n", debugstr_w(account_id), debugstr_w(client_id),
-           ret ? wcslen( ret ) : 0 );
-    return ret;
-}
-
 /* serializes cache writes against sign-out */
 static CRITICAL_SECTION cache_cs;
 static CRITICAL_SECTION_DEBUG cache_cs_debug =
@@ -498,6 +472,93 @@ static CRITICAL_SECTION_DEBUG cache_cs_debug =
 };
 static CRITICAL_SECTION cache_cs = { &cache_cs_debug, -1, 0, 0, 0, 0 };
 
+/* Wine's DPAPI derives its key from the user name and public values (see store_refresh_token), so the
+ * entropy adds a random key kept outside the prefix: a copied prefix then holds no usable refresh token.
+ * https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens asks to store them safely. */
+static BOOL get_entropy( const WCHAR *client_id, BYTE buffer[64 * sizeof(WCHAR) + WEBAUTH_KEY_SIZE], DATA_BLOB *entropy )
+{
+    struct get_key_params params;
+    DWORD len = wcslen( client_id ) * sizeof(WCHAR);
+    NTSTATUS status;
+
+    if (len > 64 * sizeof(WCHAR)) return FALSE;
+    if ((status = BCryptGenRandom( NULL, params.key, sizeof(params.key), BCRYPT_USE_SYSTEM_PREFERRED_RNG ))
+        || (!__wine_unixlib_handle && (status = __wine_init_unix_call()))
+        || (status = WINE_UNIX_CALL( unix_get_key, &params )))
+    {
+        WARN( "no webauth.key in $XDG_DATA_HOME/wine-ai or ~/.local/share/wine-ai (status %#lx), so refresh tokens"
+              " are not stored\n", status );
+        return FALSE;
+    }
+    memcpy( buffer, client_id, len );
+    memcpy( buffer + len, params.key, sizeof(params.key) );
+    SecureZeroMemory( &params, sizeof(params) );
+    entropy->pbData = buffer;
+    entropy->cbData = len + sizeof(params.key);
+    return TRUE;
+}
+
+/* call with cache_cs held */
+static void store_refresh_token( HKEY tokens, const WCHAR *client_id, const WCHAR *refresh_token )
+{
+    DATA_BLOB in = { wcslen( refresh_token ) * sizeof(WCHAR), (BYTE *)refresh_token }, out, entropy;
+    BYTE buffer[64 * sizeof(WCHAR) + WEBAUTH_KEY_SIZE];
+
+    /* Wine's DPAPI has no per-user secret, so without the key file the token would be readable
+     * by anyone with the prefix: drop it instead, and the user signs in again. */
+    if (!get_entropy( client_id, buffer, &entropy )) RegDeleteValueW( tokens, client_id );
+    else if (CryptProtectData( &in, NULL, &entropy, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &out ))
+    {
+        RegSetValueExW( tokens, client_id, 0, REG_BINARY, out.pbData, out.cbData );
+        LocalFree( out.pbData );
+    }
+    SecureZeroMemory( buffer, sizeof(buffer) );
+}
+
+static WCHAR *load_refresh_token( const WCHAR *account_id, const WCHAR *client_id )
+{
+    HKEY key = open_account_key( account_id, FALSE ), tokens;
+    DATA_BLOB in = {0}, out = {0}, entropy, old_entropy = { wcslen( client_id ) * sizeof(WCHAR), (BYTE *)client_id };
+    BYTE buffer[64 * sizeof(WCHAR) + WEBAUTH_KEY_SIZE];
+    BOOL migrate = FALSE;
+    WCHAR *ret = NULL;
+
+    if (!key) return NULL;
+    /* tokens stored before the key file existed use only the client id as entropy */
+    if (!RegGetValueW( key, L"RefreshTokens", client_id, RRF_RT_REG_BINARY, NULL, NULL, &in.cbData )
+        && (in.pbData = malloc( in.cbData ))
+        && !RegGetValueW( key, L"RefreshTokens", client_id, RRF_RT_REG_BINARY, NULL, in.pbData, &in.cbData )
+        && ((get_entropy( client_id, buffer, &entropy )
+             && CryptUnprotectData( &in, NULL, &entropy, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &out ))
+            || (migrate = CryptUnprotectData( &in, NULL, &old_entropy, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &out ))))
+    {
+        if ((ret = malloc( out.cbData + sizeof(WCHAR) )))
+        {
+            memcpy( ret, out.pbData, out.cbData );
+            ret[out.cbData / sizeof(WCHAR)] = 0;
+        }
+        SecureZeroMemory( out.pbData, out.cbData );
+        LocalFree( out.pbData );
+    }
+    SecureZeroMemory( buffer, sizeof(buffer) );
+    free( in.pbData );
+    if (ret && migrate)
+    {
+        /* open, not create, so a sign-out in between is not undone */
+        EnterCriticalSection( &cache_cs );
+        if (!RegOpenKeyExW( key, L"RefreshTokens", 0, KEY_SET_VALUE, &tokens ))
+        {
+            store_refresh_token( tokens, client_id, ret );
+            RegCloseKey( tokens );
+        }
+        LeaveCriticalSection( &cache_cs );
+    }
+    RegCloseKey( key );
+    TRACE( "account %s client %s: refresh token length %Iu%s\n", debugstr_w(account_id), debugstr_w(client_id),
+           ret ? wcslen( ret ) : 0, migrate ? ", migrated" : "" );
+    return ret;
+}
+
 static void reg_set_string( HKEY key, const WCHAR *name, const WCHAR *value )
 {
     if (value) RegSetValueExW( key, name, 0, REG_SZ, (const BYTE *)value, (wcslen( value ) + 1) * sizeof(WCHAR) );
@@ -506,7 +567,6 @@ static void reg_set_string( HKEY key, const WCHAR *name, const WCHAR *value )
 static void save_account( const WCHAR *account_id, const WCHAR *user_name, const WCHAR *authority,
                           const WCHAR *tenant_id, const WCHAR *client_id, const WCHAR *refresh_token )
 {
-    DATA_BLOB in, out, entropy = { wcslen( client_id ) * sizeof(WCHAR), (BYTE *)client_id };
     HKEY key, tokens;
 
     EnterCriticalSection( &cache_cs );
@@ -514,17 +574,9 @@ static void save_account( const WCHAR *account_id, const WCHAR *user_name, const
     reg_set_string( key, L"UserName", user_name );
     reg_set_string( key, L"Authority", authority );
     reg_set_string( key, L"TenantId", tenant_id );
-    in.pbData = (BYTE *)refresh_token;
-    in.cbData = refresh_token ? wcslen( refresh_token ) * sizeof(WCHAR) : 0;
     if (refresh_token && !RegCreateKeyExW( key, L"RefreshTokens", 0, NULL, 0, KEY_SET_VALUE, NULL, &tokens, NULL ))
     {
-        /* shortcut: Wine's DPAPI has no per-user secret, so this only hides the token from casual
-         * reads of the registry; upgrade when crypt32 derives keys from a user secret. */
-        if (CryptProtectData( &in, NULL, &entropy, NULL, NULL, CRYPTPROTECT_UI_FORBIDDEN, &out ))
-        {
-            RegSetValueExW( tokens, client_id, 0, REG_BINARY, out.pbData, out.cbData );
-            LocalFree( out.pbData );
-        }
+        store_refresh_token( tokens, client_id, refresh_token );
         RegCloseKey( tokens );
     }
     RegCloseKey( key );
