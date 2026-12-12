@@ -1,4 +1,4 @@
-# Rule 22: every feature release (tag wine-ai-X.Y.0) becomes a GitHub release
+# Every feature release (tag wine-ai-X.Y.0) becomes a GitHub release
 # with its source code as a tar.xz; the annotated tag's message is the release notes.
 name: Release
 

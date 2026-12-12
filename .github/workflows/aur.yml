@@ -1,4 +1,4 @@
-# Rule 18: packaging/aur must always be ready to publish on the AUR.
+# packaging/aur must always be ready to publish on the AUR.
 # Every change to it is linted; the full makepkg (about an hour) runs weekly and on demand.
 name: AUR package
 
