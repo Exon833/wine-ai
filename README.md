@@ -59,7 +59,8 @@ See `git log wine-11.0..` for the full list.
    is truly needed, ask the maintainer first and explain why a custom function cannot do the job.
 8. Always check the licence of any dependency you work with.
 9. Fixes and additions are never program specific: every change must be a general Wine change.
-10. A Windows ISO may be downloaded and used to study how programs and libraries behave.
+10. (Removed: studying Windows libraries from an ISO conflicts with Microsoft's licence terms
+    and the clean-room rules. See "Always avoid" in [AGENTS.md](AGENTS.md).)
 11. Other official Wine forks may be inspected for fixes and features.
 12. `./configure` and `make install` must always succeed. Fix any error before submitting.
 13. Changes must not break the Arch User Repository package in

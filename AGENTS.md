@@ -15,7 +15,7 @@ Never do any of these, whatever the task. They come from a legal-risk review of 
 If a task seems to need one, stop and ask the maintainer.
 
 **Clean room and copied material**
-- Never disassemble, decompile or relay-trace native Microsoft or vendor DLLs, or give their output to an AI. A Windows ISO or install (README rule 10) is for black-box tests only: run programs and conformance tests, never copy files out of it. https://gitlab.winehq.org/wine/wine/-/wikis/Clean-Room-Guidelines
+- Never disassemble, decompile or relay-trace native Microsoft or vendor DLLs, or give their output to an AI. If a licensed Windows install is used at all, it is for black-box tests only: run programs and conformance tests, never inspect its DLLs or copy files out of it. https://gitlab.winehq.org/wine/wine/-/wikis/Clean-Room-Guidelines
 - Never read or use leaked, NDA, Reference Source (MS-RSL), Windows Research Kernel, ReactOS or Visual Studio CRT source. https://gitlab.winehq.org/wine/wine/-/wikis/Developer-FAQ
 - Never copy Windows SDK headers, IDL, `.winmd` or MIDL output. Write Wine-style LGPL headers from the documentation.
 - Never paste learn.microsoft.com text into code or comments (it is CC BY 4.0, not a code licence). Link to the page instead.
