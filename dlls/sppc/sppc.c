@@ -17,6 +17,11 @@
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
  */
 
+/*
+ * This implementation stores and reports licences only. It never grants rights, never
+ * computes authentication results, and never reports a licensed, genuine or grace state.
+ */
+
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
