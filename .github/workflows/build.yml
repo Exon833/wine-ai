@@ -77,7 +77,7 @@ jobs:
         env:
           TESTS: >-
             d3d11 dcomp msxml6 oleacc rometadata sppc userenv uxtheme virtdisk
-            windows.applicationmodel wintypes
+            windows.applicationmodel windows.security.authentication.web.core wintrust wintypes
         run: |
           xvfb-run -a sh -c 'build/wine wineboot -u && build/server/wineserver -w &&
             make -C build -k $(printf "dlls/%s/tests/check " $TESTS)'
