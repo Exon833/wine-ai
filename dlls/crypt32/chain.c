@@ -3140,6 +3140,9 @@ static BOOL WINAPI verify_base_policy(LPCSTR szPolicyOID,
         /* For a cyclic chain, which element is a cycle isn't meaningful */
         pPolicyStatus->lElementIndex = -1;
     }
+    /* No issuer was found; wintrust's softpub tests show CERT_E_CHAINING for this. */
+    else if (pChainContext->TrustStatus.dwErrorStatus & CERT_TRUST_IS_PARTIAL_CHAIN)
+        pPolicyStatus->dwError = CERT_E_CHAINING;
     if (!pPolicyStatus->dwError &&
      pChainContext->TrustStatus.dwErrorStatus & CERT_TRUST_IS_UNTRUSTED_ROOT &&
      !(checks & CERT_CHAIN_POLICY_ALLOW_UNKNOWN_CA_FLAG))

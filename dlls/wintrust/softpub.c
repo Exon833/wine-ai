@@ -1403,13 +1403,13 @@ HRESULT WINAPI SoftpubAuthenticode(CRYPT_PROVIDER_DATA *data)
         ret = TRUE;
         for (i = 0; ret && i < data->csSigners; i++)
         {
-            BYTE hash[20];
+            BYTE hash[64]; /* the signature's own hash, up to SHA-512 */
             DWORD size = sizeof(hash);
 
-            /* First make sure cert isn't disallowed */
-            if ((ret = CertGetCertificateContextProperty(
+            /* First make sure cert isn't disallowed. A hash that can't be read must not skip the policy check. */
+            if (CertGetCertificateContextProperty(
              data->pasSigners[i].pasCertChain[0].pCert,
-             CERT_SIGNATURE_HASH_PROP_ID, hash, &size)))
+             CERT_SIGNATURE_HASH_PROP_ID, hash, &size))
             {
                 static const WCHAR disallowedW[] =
                  { 'D','i','s','a','l','l','o','w','e','d',0 };
@@ -1419,9 +1419,10 @@ HRESULT WINAPI SoftpubAuthenticode(CRYPT_PROVIDER_DATA *data)
 
                 if (disallowed)
                 {
+                    CRYPT_HASH_BLOB blob = { size, hash };
                     PCCERT_CONTEXT found = CertFindCertificateInStore(
                      disallowed, X509_ASN_ENCODING, 0, CERT_FIND_SIGNATURE_HASH,
-                     hash, NULL);
+                     &blob, NULL);
 
                     if (found)
                     {
@@ -1433,7 +1434,9 @@ HRESULT WINAPI SoftpubAuthenticode(CRYPT_PROVIDER_DATA *data)
                     CertCloseStore(disallowed, 0);
                 }
             }
-            if (ret)
+            /* WTD_HASH_ONLY_FLAG verifies only the hash (WINTRUST_DATA docs); test_wintrust_digest's
+             * hash-only cases pass an unchained signer with S_OK. */
+            if (ret && !(data->pWintrustData->dwProvFlags & WTD_HASH_ONLY_FLAG))
             {
                 CERT_CHAIN_POLICY_PARA policyPara = { sizeof(policyPara), 0 };
 
