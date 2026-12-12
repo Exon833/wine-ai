@@ -3982,7 +3982,7 @@ static BOOL can_do_https(void)
     return ret;
 }
 
-static const WCHAR redirect_target_url[] = L"ms-appx-web://Microsoft.AAD.BrokerPlugin/test?code=abc&state=s1";
+static const WCHAR *redirect_target_url;
 static WCHAR redirecting_status_url[256];
 static BOOL redirect_data_available;
 static HRESULT redirect_stop_hres;
@@ -4100,6 +4100,15 @@ static DWORD WINAPI redirect_server_thread(void *param)
 
 static void test_redirect_to_other_scheme(void)
 {
+    static const struct {
+        const WCHAR *target_url;
+        BOOL reported;
+    } tests[] = {
+        { L"wine-test-app://callback?code=abc&state=s1", TRUE },
+        { L"file:///C:/windows/win.ini", FALSE },
+        { L"javascript:alert(1)", FALSE },
+        { L"res://urlmon.dll/test.htm", FALSE },
+    };
     struct sockaddr_in address = {0};
     int address_length = sizeof(address);
     IUnknown *unk = NULL;
@@ -4109,6 +4118,7 @@ static void test_redirect_to_other_scheme(void)
     HANDLE server_thread;
     WSADATA wsa_data;
     WCHAR url[64];
+    unsigned int i;
     HRESULT hres;
 
     WSAStartup(MAKEWORD(2, 2), &wsa_data);
@@ -4125,27 +4135,34 @@ static void test_redirect_to_other_scheme(void)
     wsprintfW(url, L"http://127.0.0.1:%u/", ntohs(address.sin_port));
     server_thread = CreateThread(NULL, 0, redirect_server_thread, (void *)listen_socket, 0, NULL);
 
-    redirecting_status_url[0] = 0;
-    redirect_data_available = FALSE;
-    redirect_stop_hres = S_OK;
+    for(i = 0; i < ARRAY_SIZE(tests); i++) {
+        winetest_push_context("%s", wine_dbgstr_w(tests[i].target_url));
+        redirect_target_url = tests[i].target_url;
+        redirecting_status_url[0] = 0;
+        redirect_data_available = FALSE;
+        redirect_stop_hres = S_OK;
+        unk = NULL;
 
-    hres = CreateURLMoniker(NULL, url, &moniker);
-    ok(hres == S_OK, "CreateURLMoniker failed: %08lx\n", hres);
-    hres = CreateAsyncBindCtx(0, &redirect_bsc, NULL, &bind_ctx);
-    ok(hres == S_OK, "CreateAsyncBindCtx failed: %08lx\n", hres);
+        hres = CreateURLMoniker(NULL, url, &moniker);
+        ok(hres == S_OK, "CreateURLMoniker failed: %08lx\n", hres);
+        hres = CreateAsyncBindCtx(0, &redirect_bsc, NULL, &bind_ctx);
+        ok(hres == S_OK, "CreateAsyncBindCtx failed: %08lx\n", hres);
 
-    hres = IMoniker_BindToStorage(moniker, bind_ctx, NULL, &IID_IStream, (void **)&unk);
-    ok(FAILED(hres), "BindToStorage returned %08lx\n", hres);
-    ok(!unk, "unk = %p\n", unk);
-    ok(!lstrcmpW(redirecting_status_url, redirect_target_url), "BINDSTATUS_REDIRECTING url = %s\n",
-       wine_dbgstr_w(redirecting_status_url));
-    ok(FAILED(redirect_stop_hres), "OnStopBinding hresult = %08lx\n", redirect_stop_hres);
-    ok(!redirect_data_available, "the 302 response was delivered as data\n");
+        hres = IMoniker_BindToStorage(moniker, bind_ctx, NULL, &IID_IStream, (void **)&unk);
+        ok(FAILED(hres), "BindToStorage returned %08lx\n", hres);
+        ok(!unk, "unk = %p\n", unk);
+        /* a refused redirect must not reach the host or the target scheme's handler */
+        ok(!lstrcmpW(redirecting_status_url, tests[i].reported ? tests[i].target_url : L""),
+           "BINDSTATUS_REDIRECTING url = %s\n", wine_dbgstr_w(redirecting_status_url));
+        ok(FAILED(redirect_stop_hres), "OnStopBinding hresult = %08lx\n", redirect_stop_hres);
+        ok(!redirect_data_available, "the 302 response was delivered as data\n");
 
-    if(unk)
-        IUnknown_Release(unk);
-    IBindCtx_Release(bind_ctx);
-    IMoniker_Release(moniker);
+        if(unk)
+            IUnknown_Release(unk);
+        IBindCtx_Release(bind_ctx);
+        IMoniker_Release(moniker);
+        winetest_pop_context();
+    }
     closesocket(listen_socket);
     WaitForSingleObject(server_thread, 5000);
     CloseHandle(server_thread);

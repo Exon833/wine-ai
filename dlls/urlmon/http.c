@@ -501,6 +501,52 @@ static BOOL is_redirect_response(DWORD status_code)
     return FALSE;
 }
 
+/* Like IE zone elevation, a redirect may not reach a local scheme or a more trusted zone:
+ * https://learn.microsoft.com/en-us/previous-versions/windows/internet-explorer/ie-developer/general-info/ee330737(v=vs.85) */
+static BOOL is_redirect_allowed(HttpProtocol *This, const WCHAR *location)
+{
+    static const WCHAR *const local_schemes[] =
+        { L"file", L"javascript", L"vbscript", L"res", L"about", L"mk", L"its", L"ms-its", L"mhtml" };
+    IInternetSecurityManager *security_manager = NULL;
+    IUri *source_uri = NULL, *target_uri = NULL;
+    BSTR target_url = NULL, target_scheme = NULL;
+    DWORD source_zone, target_zone, size = 0;
+    WCHAR *source_url = NULL;
+    BOOL allowed = FALSE;
+    unsigned int i;
+
+    /* The source is the URL that sent the redirect, after any redirects WinINet followed. */
+    InternetQueryOptionW(This->base.request, INTERNET_OPTION_URL, NULL, &size);
+    if((source_url = malloc(size))
+       && InternetQueryOptionW(This->base.request, INTERNET_OPTION_URL, source_url, &size)
+       && SUCCEEDED(CreateUri(source_url, 0, 0, &source_uri))
+       && SUCCEEDED(CoInternetCombineUrlEx(source_uri, location, 0, &target_uri, 0))
+       && SUCCEEDED(IUri_GetSchemeName(target_uri, &target_scheme))
+       && SUCCEEDED(IUri_GetAbsoluteUri(target_uri, &target_url))
+       && SUCCEEDED(CoInternetCreateSecurityManager(NULL, &security_manager, 0))
+       && SUCCEEDED(IInternetSecurityManager_MapUrlToZone(security_manager, source_url, &source_zone, 0))
+       && SUCCEEDED(IInternetSecurityManager_MapUrlToZone(security_manager, target_url, &target_zone, 0))) {
+        allowed = target_zone >= source_zone;
+        for(i = 0; i < ARRAY_SIZE(local_schemes); i++)
+            if(!wcsicmp(target_scheme, local_schemes[i]))
+                allowed = FALSE;
+    }
+    /* The URL itself may hold an OAuth code, so it is not traced. */
+    TRACE("Redirect to scheme %s, length %d, %s\n", debugstr_w(target_scheme), lstrlenW(location),
+          allowed ? "allowed" : "refused");
+
+    if(security_manager)
+        IInternetSecurityManager_Release(security_manager);
+    SysFreeString(target_url);
+    SysFreeString(target_scheme);
+    if(target_uri)
+        IUri_Release(target_uri);
+    if(source_uri)
+        IUri_Release(source_uri);
+    free(source_url);
+    return allowed;
+}
+
 static HRESULT HttpProtocol_start_downloading(Protocol *prot)
 {
     HttpProtocol *This = impl_from_Protocol(prot);
@@ -524,12 +570,19 @@ static HRESULT HttpProtocol_start_downloading(Protocol *prot)
          * goes to the protocol handler of its scheme, like redirects WinINet was told to skip. */
         if(is_redirect_response(status_code) && ((location = query_http_info(This, HTTP_QUERY_LOCATION))
            || (This->base.bind_info.dwOptions & BINDINFO_OPTIONS_DISABLEAUTOREDIRECTS))) {
-            TRACE("Got redirect to %s\n", debugstr_w(location));
+            /* A refused redirect fails the binding: https://learn.microsoft.com/en-us/previous-versions/windows/internet-explorer/ie-developer/platform-apis/ms775145(v=vs.85) */
+            if(location && !is_redirect_allowed(This, location)) {
+                free(location);
+                location = NULL;
+                hres = INET_E_SECURITY_PROBLEM;
+            }else {
+                hres = INET_E_REDIRECT_FAILED;
+            }
 
             This->base.flags |= FLAG_RESULT_REPORTED | FLAG_LAST_DATA_REPORTED;
-            IInternetProtocolSink_ReportResult(This->base.protocol_sink, INET_E_REDIRECT_FAILED, 0, location);
+            IInternetProtocolSink_ReportResult(This->base.protocol_sink, hres, 0, location);
             free(location);
-            return INET_E_REDIRECT_FAILED;
+            return INET_E_REDIRECT_FAILED; /* tells protocol.c the result is reported */
         }
 
         response_headers = query_http_info(This, HTTP_QUERY_RAW_HEADERS_CRLF);
