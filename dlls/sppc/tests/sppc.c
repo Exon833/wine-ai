@@ -46,13 +46,15 @@ static const char test_licence_text[] =
 
 static HRESULT (WINAPI *pSLSetAuthenticationData)(HSLC, UINT, const BYTE *);
 static HRESULT (WINAPI *pSLGetAuthenticationResult)(HSLC, UINT *, PBYTE *);
+static HRESULT (WINAPI *pSLGetActiveLicenseInfo)(HSLC, const SLID *, UINT *, PBYTE *);
 
 static void test_licence_store(void)
 {
     SL_LICENSING_STATUS *status;
-    SLID file_id, id, *ids;
+    SLID file_id, id, pkey_id, *ids;
     SLDATATYPE type;
     UINT count, size;
+    DWORD value;
     BYTE *data;
     HSLC handle;
     HSLP policies;
@@ -75,6 +77,10 @@ static void test_licence_store(void)
     ok(type == SL_DATA_MULTI_SZ && size >= 2 * sizeof(WCHAR) && !((WCHAR *)data)[size / sizeof(WCHAR) - 1]
        && !((WCHAR *)data)[size / sizeof(WCHAR) - 2], "got type %u, size %u\n", type, size);
     LocalFree(data);
+
+    /* an invalid product key is never accepted; Windows may refuse non-administrators first */
+    hr = SLInstallProofOfPurchase(handle, L"wine-test", L"wine-test-invalid-key", 0, NULL, &pkey_id);
+    ok(hr == SL_E_INVALID_PKEY || broken(FAILED(hr)), "got hr %#lx\n", hr);
 
     hr = SLInstallLicense(handle, sizeof(test_licence_text) - 1, (const BYTE *)test_licence_text, &file_id);
     /* Windows only accepts signed licences, from administrators */
@@ -124,6 +130,8 @@ static void test_licence_store(void)
     ok(hr == S_OK, "got hr %#lx\n", hr);
     ok(count == 1 && IsEqualGUID(&status->SkuId, &test_sku) && status->eStatus == SL_LICENSING_STATUS_UNLICENSED,
        "got %u statuses, status %u\n", count, count ? status->eStatus : 0);
+    ok(count && !status->dwGraceTime && !status->dwTotalGraceDays && !status->qwValidityExpiration,
+       "got grace time or expiry\n");
     LocalFree(status);
     hr = SLConsumeRight(handle, &test_app, NULL, NULL, NULL);
     ok(hr == SL_E_RIGHT_NOT_GRANTED, "got hr %#lx\n", hr);
@@ -132,6 +140,8 @@ static void test_licence_store(void)
     ok(hr == S_OK, "got hr %#lx\n", hr);
     ok(count == 1 && IsEqualGUID(&status->SkuId, &test_sku) && status->eStatus == SL_LICENSING_STATUS_UNLICENSED,
        "got %u statuses, status %u\n", count, count ? status->eStatus : 0);
+    ok(count && !status->dwGraceTime && !status->dwTotalGraceDays && !status->qwValidityExpiration,
+       "got grace time or expiry\n");
     LocalFree(status);
 
     hr = SLGetInstalledProductKeyIds(handle, &test_sku, &count, &ids);
@@ -148,6 +158,16 @@ static void test_licence_store(void)
     ok(hr == S_OK, "got hr %#lx\n", hr);
     hr = pSLGetAuthenticationResult(handle, &size, &data);
     ok(hr == SL_E_VALUE_NOT_FOUND, "got hr %#lx\n", hr);
+
+    /* an installed licence without a granted right yields no policy, active licence or genuine state */
+    hr = SLGetPolicyInformationDWORD(handle, L"Kernel-ExpirationDate", &value);
+    ok(hr == SL_E_VALUE_NOT_FOUND, "got hr %#lx\n", hr);
+    pSLGetActiveLicenseInfo = (void *)GetProcAddress(LoadLibraryA("sppc.dll"), "SLGetActiveLicenseInfo");
+    hr = pSLGetActiveLicenseInfo(handle, &test_app, &size, &data);
+    ok(hr == SL_E_VALUE_NOT_FOUND && !size && !data, "got hr %#lx, size %u\n", hr, size);
+    hr = SLGetGenuineInformation(&test_app, L"SL_BRT_DATA", &type, &size, &data);
+    ok(hr == SL_E_VALUE_NOT_FOUND && type == SL_DATA_NONE && !size && !data, "got hr %#lx, type %u, size %u\n",
+       hr, type, size);
 
     hr = SLUninstallLicense(handle, &file_id);
     ok(hr == S_OK, "got hr %#lx\n", hr);
