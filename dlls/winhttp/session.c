@@ -299,6 +299,12 @@ static BOOL session_set_option( struct object_header *hdr, DWORD option, void *b
 
     case WINHTTP_OPTION_ENABLE_HTTP2_PLUS_CLIENT_CERT:
     {
+        /* a BOOL: https://learn.microsoft.com/en-us/windows/win32/winhttp/option-flags */
+        if (buflen != sizeof(BOOL))
+        {
+            SetLastError( ERROR_INSUFFICIENT_BUFFER );
+            return FALSE;
+        }
         FIXME( "WINHTTP_OPTION_ENABLE_HTTP2_PLUS_CLIENT_CERT: %d\n", *(BOOL *)buffer );
         return TRUE;
     }
