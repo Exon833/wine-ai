@@ -57,7 +57,7 @@ struct context
     WCHAR tenant[128];           /* organizations, common, a tenant id or a domain */
     const WCHAR *resource;       /* v1 endpoint when the request has a "resource" parameter */
     WCHAR *scope;                /* v2 scope, with the OpenID Connect scopes added */
-    WCHAR redirect_uri[128];
+    WCHAR redirect_uri[257];     /* Entra allows 256 characters */
     WCHAR *account_id;           /* cached account used by a silent request */
 };
 
@@ -325,6 +325,22 @@ static BOOL is_safe_name( const WCHAR *str )
     if (!str || !*str || !str[wcsspn( str, L"." )]) return FALSE;
     for (; *str; str++)
         if (*str > 0x7f || (!iswalnum( *str ) && !wcschr( L"-._", *str ))) return FALSE;
+    return TRUE;
+}
+
+/* An app's own redirect URI, in a form Entra accepts (https://learn.microsoft.com/en-us/entra/identity-platform/reply-url):
+ * https://<host>/<path> or http://localhost or 127.0.0.1[:port]/<path>, without query, fragment, user info or special characters. */
+static BOOL is_allowed_redirect_uri( const WCHAR *uri )
+{
+    BOOL loopback = !wcsnicmp( uri, L"http://localhost", 16 ) || !wcsnicmp( uri, L"http://127.0.0.1", 16 );
+    const WCHAR *rest;
+
+    if (!loopback && wcsnicmp( uri, L"https://", 8 )) return FALSE;
+    rest = uri + (loopback ? 16 : 8);
+    if (wcslen( uri ) > 256 || !wcschr( rest, '/' ) || (loopback ? *rest != ':' && *rest != '/' : !iswalnum( *rest )))
+        return FALSE;
+    for (; *rest; rest++)
+        if (*rest > 0x7f || (!iswalnum( *rest ) && !wcschr( L"-._~/:%", *rest ))) return FALSE;
     return TRUE;
 }
 
@@ -1036,6 +1052,7 @@ HRESULT aad_acquire_token( const struct aad_request *request, struct aad_result 
     struct context ctx = { request };
     struct buffer form = {0}, url = {0};
     WCHAR *body = NULL, *endpoint = NULL, *json = NULL;
+    const WCHAR *redirect_uri;
     HRESULT hr;
 
     TRACE( "authority %s, client %s, scope %s, account %s, %u params, parent %p, interactive %d, force_prompt %d\n",
@@ -1059,7 +1076,18 @@ HRESULT aad_acquire_token( const struct aad_request *request, struct aad_result 
         WARN( "invalid client id or authority\n" );
         return result->error = E_INVALIDARG;
     }
+    /* without a redirect_uri of its own, the app is a WAM-enabled one, which registers the broker redirect URI:
+     * https://learn.microsoft.com/en-us/entra/msal/dotnet/acquiring-tokens/desktop-mobile/wam#redirect-uri */
     swprintf( ctx.redirect_uri, ARRAY_SIZE(ctx.redirect_uri), L"ms-appx-web://Microsoft.AAD.BrokerPlugin/%s", request->client_id );
+    if ((redirect_uri = find_param( request, L"redirect_uri" )))
+    {
+        if (wcsicmp( redirect_uri, ctx.redirect_uri ) && !is_allowed_redirect_uri( redirect_uri ))
+        {
+            WARN( "redirect uri %s not allowed\n", debugstr_w(redirect_uri) );
+            return result->error = E_INVALIDARG;
+        }
+        wcscpy( ctx.redirect_uri, redirect_uri );
+    }
     if (!(ctx.resource = find_param( request, L"resource" )) && !(ctx.scope = build_scope( request->scope )))
         return result->error = E_OUTOFMEMORY;
 

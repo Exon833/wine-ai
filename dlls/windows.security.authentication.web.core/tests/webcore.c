@@ -24,6 +24,7 @@
 
 #include "windef.h"
 #include "winbase.h"
+#include "winreg.h"
 #include "winstring.h"
 
 #include "roapi.h"
@@ -110,17 +111,44 @@ static void check_no_provider_( unsigned int line, IAsyncOperation_WebAccountPro
     IAsyncOperation_WebAccountProvider_Release( operation );
 }
 
+#define check_silent_status( a, b, c ) check_silent_status_( __LINE__, a, b, c )
+static void check_silent_status_( unsigned int line, IWebAuthenticationCoreManagerStatics *statics, IWebTokenRequest *request,
+                                  WebTokenRequestStatus expected )
+{
+    IAsyncOperation_WebTokenRequestResult *token_operation;
+    IVectorView_WebTokenResponse *responses;
+    WebTokenRequestStatus request_status;
+    IWebTokenRequestResult *token_result;
+    AsyncStatus status;
+    UINT32 size;
+    HRESULT hr;
+
+    hr = IWebAuthenticationCoreManagerStatics_GetTokenSilentlyAsync( statics, request, &token_operation );
+    ok_(__FILE__, line)( hr == S_OK, "got hr %#lx.\n", hr );
+    status = wait_async_( line, token_operation );
+    ok_(__FILE__, line)( status == Completed, "got status %u.\n", status );
+    hr = IAsyncOperation_WebTokenRequestResult_GetResults( token_operation, &token_result );
+    ok_(__FILE__, line)( hr == S_OK, "got hr %#lx.\n", hr );
+    IAsyncOperation_WebTokenRequestResult_Release( token_operation );
+    hr = IWebTokenRequestResult_get_ResponseStatus( token_result, &request_status );
+    ok_(__FILE__, line)( hr == S_OK, "got hr %#lx.\n", hr );
+    ok_(__FILE__, line)( request_status == expected, "got status %d.\n", request_status );
+    hr = IWebTokenRequestResult_get_ResponseData( token_result, &responses );
+    ok_(__FILE__, line)( hr == S_OK, "got hr %#lx.\n", hr );
+    hr = IVectorView_WebTokenResponse_get_Size( responses, &size );
+    ok_(__FILE__, line)( hr == S_OK && !size, "got hr %#lx, size %u.\n", hr, size );
+    IVectorView_WebTokenResponse_Release( responses );
+    IWebTokenRequestResult_Release( token_result );
+}
+
 static void test_work_account_provider(void)
 {
     static const WCHAR *request_class = RuntimeClass_Windows_Security_Authentication_Web_Core_WebTokenRequest;
     static const WCHAR *manager_class = RuntimeClass_Windows_Security_Authentication_Web_Core_WebAuthenticationCoreManager;
-    IAsyncOperation_WebTokenRequestResult *token_operation;
     IAsyncOperation_WebAccountProvider *operation;
-    IVectorView_WebTokenResponse *responses;
     IWebAuthenticationCoreManagerStatics *statics;
     IWebTokenRequestFactory *request_factory;
-    WebTokenRequestStatus request_status;
-    IWebTokenRequestResult *token_result;
+    DWORD enabled = 1, old_enabled, old_size = sizeof(old_enabled);
     IWebAccountProvider2 *provider2;
     IWebAccountProvider *provider;
     IIterator_IKeyValuePair_HSTRING_HSTRING *iterator;
@@ -132,6 +160,7 @@ static void test_work_account_provider(void)
     boolean found, replaced;
     AsyncStatus status;
     UINT32 size;
+    HKEY webauth_key = NULL;
     HRESULT hr;
     INT32 order;
 
@@ -148,6 +177,20 @@ static void test_work_account_provider(void)
 
     str = create_hstring( L"https://login.microsoft.com" );
     value = create_hstring( L"organizations" );
+    if (winetest_platform_is_wine)
+    {
+        /* Wine only has the provider when the user turns it on */
+        RegCreateKeyExW( HKEY_CURRENT_USER, L"Software\\Wine\\WebAuth", 0, NULL, 0, KEY_ALL_ACCESS, NULL, &webauth_key, NULL );
+        if (RegQueryValueExW( webauth_key, L"Enabled", NULL, NULL, (BYTE *)&old_enabled, &old_size )) old_size = 0;
+        RegDeleteValueW( webauth_key, L"Enabled" );
+        hr = IWebAuthenticationCoreManagerStatics_FindAccountProviderWithAuthorityAsync( statics, str, value, &operation );
+        ok( hr == S_OK, "got hr %#lx.\n", hr );
+        if (hr == S_OK) check_no_provider( operation, FALSE );
+        hr = IWebAuthenticationCoreManagerStatics_FindAccountProviderAsync( statics, str, &operation );
+        ok( hr == S_OK, "got hr %#lx.\n", hr );
+        if (hr == S_OK) check_no_provider( operation, FALSE );
+        RegSetValueExW( webauth_key, L"Enabled", 0, REG_DWORD, (BYTE *)&enabled, sizeof(enabled) );
+    }
     hr = IWebAuthenticationCoreManagerStatics_FindAccountProviderWithAuthorityAsync( statics, str, value, &operation );
     ok( hr == S_OK, "got hr %#lx.\n", hr );
     WindowsDeleteString( str );
@@ -235,31 +278,36 @@ static void test_work_account_provider(void)
     ok( hr == S_OK && !found, "got hr %#lx, found %d.\n", hr, found );
     IIterator_IKeyValuePair_HSTRING_HSTRING_Release( iterator );
 
-    IMap_HSTRING_HSTRING_Release( map );
     WindowsDeleteString( key );
     WindowsDeleteString( value );
 
     /* no account is signed in, so a silent request needs the user */
-    hr = IWebAuthenticationCoreManagerStatics_GetTokenSilentlyAsync( statics, request, &token_operation );
-    ok( hr == S_OK, "got hr %#lx.\n", hr );
-    status = wait_async( token_operation );
-    ok( status == Completed, "got status %u.\n", status );
-    hr = IAsyncOperation_WebTokenRequestResult_GetResults( token_operation, &token_result );
-    ok( hr == S_OK, "got hr %#lx.\n", hr );
-    IAsyncOperation_WebTokenRequestResult_Release( token_operation );
-    hr = IWebTokenRequestResult_get_ResponseStatus( token_result, &request_status );
-    ok( hr == S_OK, "got hr %#lx.\n", hr );
-    ok( request_status == WebTokenRequestStatus_UserInteractionRequired, "got status %d.\n", request_status );
-    hr = IWebTokenRequestResult_get_ResponseData( token_result, &responses );
-    ok( hr == S_OK, "got hr %#lx.\n", hr );
-    hr = IVectorView_WebTokenResponse_get_Size( responses, &size );
-    ok( hr == S_OK && !size, "got hr %#lx, size %u.\n", hr, size );
-    IVectorView_WebTokenResponse_Release( responses );
-    IWebTokenRequestResult_Release( token_result );
+    check_silent_status( statics, request, WebTokenRequestStatus_UserInteractionRequired );
+
+    if (winetest_platform_is_wine)
+    {
+        /* Wine checks the app's own redirect_uri first: https, or http on the loopback address */
+        key = create_hstring( L"redirect_uri" );
+        value = create_hstring( L"http://wine.test/callback" );
+        hr = IMap_HSTRING_HSTRING_Insert( map, key, value, &replaced );
+        ok( hr == S_OK, "got hr %#lx.\n", hr );
+        WindowsDeleteString( value );
+        check_silent_status( statics, request, WebTokenRequestStatus_ProviderError );
+        value = create_hstring( L"http://localhost:8400/callback" );
+        hr = IMap_HSTRING_HSTRING_Insert( map, key, value, &replaced );
+        ok( hr == S_OK, "got hr %#lx.\n", hr );
+        WindowsDeleteString( value );
+        check_silent_status( statics, request, WebTokenRequestStatus_UserInteractionRequired );
+        WindowsDeleteString( key );
+    }
+    IMap_HSTRING_HSTRING_Release( map );
 
     IWebTokenRequest_Release( request );
     IWebAccountProvider_Release( provider );
 done:
+    if (webauth_key && old_size) RegSetValueExW( webauth_key, L"Enabled", 0, REG_DWORD, (BYTE *)&old_enabled, sizeof(old_enabled) );
+    else if (webauth_key) RegDeleteValueW( webauth_key, L"Enabled" );
+    if (webauth_key) RegCloseKey( webauth_key );
     IWebTokenRequestFactory_Release( request_factory );
     IWebAuthenticationCoreManagerStatics_Release( statics );
 }

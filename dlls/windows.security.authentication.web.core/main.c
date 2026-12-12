@@ -20,6 +20,7 @@
 #include "initguid.h"
 #include "private.h"
 #include "webauthenticationcoremanagerinterop.h"
+#include "winreg.h"
 
 #include "wine/debug.h"
 
@@ -146,6 +147,19 @@ static BOOL is_aad_authority( const WCHAR *authority )
     return wcschr( authority, '.' ) && !wcschr( authority, '/' );
 }
 
+/* Sign-in goes to Microsoft's servers, so the user turns it on: DWORD Enabled = 1 in HKCU\Software\Wine\WebAuth. */
+static BOOL is_aad_provider_enabled(void)
+{
+    DWORD enabled = 0, size = sizeof(enabled);
+    static int once;
+
+    if (!RegGetValueW( HKEY_CURRENT_USER, L"Software\\Wine\\WebAuth", L"Enabled", RRF_RT_REG_DWORD, NULL, &enabled, &size )
+        && enabled) return TRUE;
+    if (!once++) FIXME( "work or school account sign-in is off, turn it on with: "
+           "wine reg add HKCU\\Software\\Wine\\WebAuth /v Enabled /t REG_DWORD /d 1 /f\n" );
+    return FALSE;
+}
+
 static HRESULT find_provider_callback( IUnknown *invoker, IUnknown *param, PROPVARIANT *result, BOOL called_async )
 {
     if (!invoker) return S_OK; /* the operation completes with a NULL WebAccountProvider */
@@ -161,7 +175,7 @@ static HRESULT find_provider_async( HSTRING provider_id, HSTRING authority, IAsy
 
     if (!operation) return E_POINTER;
     if (authority && !wcsicmp( WindowsGetStringRawBuffer( provider_id, NULL ), aad_provider_id ) &&
-        is_aad_authority( WindowsGetStringRawBuffer( authority, NULL ) ) &&
+        is_aad_authority( WindowsGetStringRawBuffer( authority, NULL ) ) && is_aad_provider_enabled() &&
         FAILED(hr = web_account_provider_create( aad_provider_id, L"Work or school account", authority, &provider )))
         return hr;
 
@@ -245,6 +259,7 @@ static HRESULT token_args_create( IWebAccountProvider *provider, HSTRING account
 {
     struct token_args *args;
 
+    if (!is_aad_provider_enabled()) return E_INVALIDARG; /* as for a NULL provider */
     if (!(args = calloc( 1, sizeof(*args) ))) return E_OUTOFMEMORY;
     args->IUnknown_iface.lpVtbl = &token_args_vtbl;
     args->ref = 1;
