@@ -1739,6 +1739,72 @@ static void test_wintrust_digest(void)
     }
 }
 
+static void test_wintrust_blob(void)
+{
+    static GUID WVTPolicyGUID = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    static GUID test_subject = { 0x6e0c3b52, 0x1d7a, 0x4f8e, { 0x9a,0x41,0x3c,0x52,0x7b,0x90,0xd2,0x18 }};
+    const IMAGE_NT_HEADERS32 *nt = (const IMAGE_NT_HEADERS32 *)(SelfSignedFile32 +
+     ((const IMAGE_DOS_HEADER *)SelfSignedFile32)->e_lfanew);
+    const IMAGE_DATA_DIRECTORY *security = &nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_SECURITY];
+    const WIN_CERTIFICATE *signature = (const WIN_CERTIFICATE *)(SelfSignedFile32 + security->VirtualAddress);
+    DWORD checksum_offset = (const BYTE *)&nt->OptionalHeader.CheckSum - SelfSignedFile32;
+    DWORD security_offset = (const BYTE *)security - SelfSignedFile32;
+    SIP_ADD_NEWPROVIDER provider = { sizeof(provider) };
+    WINTRUST_BLOB_INFO blob = { sizeof(blob) };
+    WINTRUST_DATA data = { sizeof(data) };
+    BYTE content[sizeof(SelfSignedFile32)];
+    HRSRC resource = FindResourceW(NULL, L"testsip.dll", L"TESTDLL");
+    WCHAR dll_path[MAX_PATH];
+    DWORD written;
+    HANDLE file;
+    LONG status;
+
+    file = create_temp_file(dll_path);
+    ok(file != INVALID_HANDLE_VALUE, "failed to create temporary file\n");
+    WriteFile(file, LockResource(LoadResource(NULL, resource)), SizeofResource(NULL, resource), &written, NULL);
+    CloseHandle(file);
+
+    provider.pgSubject = &test_subject;
+    provider.pwszDLLFileName = dll_path;
+    provider.pwszGetFuncName = (WCHAR *)L"TestSIPGet";
+    provider.pwszVerifyFuncName = (WCHAR *)L"TestSIPVerify";
+    provider.pwszPutFuncName = provider.pwszCreateFuncName = provider.pwszRemoveFuncName = (WCHAR *)L"TestSIPUnused";
+    if (!CryptSIPAddProvider(&provider))
+    {
+        skip("Cannot register the test SIP, error %lu\n", GetLastError());
+        DeleteFileW(dll_path);
+        return;
+    }
+
+    /* The subject content is the part of the signed file that its Authenticode digest covers. */
+    memcpy(content, SelfSignedFile32, checksum_offset);
+    memcpy(content + checksum_offset, SelfSignedFile32 + checksum_offset + sizeof(DWORD),
+     security_offset - checksum_offset - sizeof(DWORD));
+    memcpy(content + security_offset - sizeof(DWORD), SelfSignedFile32 + security_offset + sizeof(*security),
+     security->VirtualAddress - security_offset - sizeof(*security));
+
+    blob.gSubject = test_subject;
+    blob.cbMemObject = security->VirtualAddress - sizeof(DWORD) - sizeof(*security);
+    blob.pbMemObject = content;
+    blob.cbMemSignedMsg = signature->dwLength - offsetof(WIN_CERTIFICATE, bCertificate);
+    blob.pbMemSignedMsg = (BYTE *)signature->bCertificate;
+    data.dwUIChoice = WTD_UI_NONE;
+    data.fdwRevocationChecks = WTD_REVOKE_NONE;
+    data.dwUnionChoice = WTD_CHOICE_BLOB;
+    data.pBlob = &blob;
+    data.dwProvFlags = WTD_HASH_ONLY_FLAG;
+
+    status = WinVerifyTrust(NULL, &WVTPolicyGUID, &data);
+    ok(status == S_OK, "untampered blob: got %08lx\n", status);
+
+    content[19] ^= 0xff;
+    status = WinVerifyTrust(NULL, &WVTPolicyGUID, &data);
+    ok(status == TRUST_E_BAD_DIGEST, "tampered blob: got %08lx\n", status);
+
+    CryptSIPRemoveProvider(&test_subject); /* fails on the IsMyFileType keys this SIP lacks */
+    DeleteFileW(dll_path); /* fails while crypt32 keeps the SIP loaded */
+}
+
 static void test_get_known_usages(void)
 {
     BOOL ret;
@@ -1953,6 +2019,7 @@ START_TEST(softpub)
     test_sip_create_indirect_data();
     test_wintrust();
     test_wintrust_digest();
+    test_wintrust_blob();
     test_get_known_usages();
     test_multiple_signatures();
     test_pe_image_hash();

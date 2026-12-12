@@ -602,6 +602,8 @@ error:
 
 static DWORD SOFTPUB_LoadBlobMessage(CRYPT_PROVIDER_DATA *data)
 {
+    static const GUID appx_p7x_subject = { 0x5598CFF1, 0x68DB, 0x4340, { 0xB5,0x7F,
+     0x1C,0xAC,0xF8,0x8C,0x9A,0x51 }};
     WINTRUST_BLOB_INFO *info = data->pWintrustData->pBlob;
     MS_ADDINFO_BLOB *blob;
     DWORD err;
@@ -621,7 +623,17 @@ static DWORD SOFTPUB_LoadBlobMessage(CRYPT_PROVIDER_DATA *data)
     if (!(err = SOFTPUB_GetMessageFromFile(data, NULL, info->pcwszDisplayName, blob)) &&
         !(err = SOFTPUB_CreateStoreFromMessage(data)))
         err = SOFTPUB_DecodeInnerContent(data);
-    /* shortcut: the blob is only the signature, its subject digest is checked by the caller */
+    /* An AppX .p7x blob is the signature alone, the caller checks the package digests:
+     * https://github.com/microsoft/msix-packaging/blob/master/src/msix/PAL/Signature/Win32/SignatureValidator.cpp */
+    if (!err && !IsEqualGUID(&info->gSubject, &appx_p7x_subject))
+    {
+        /* The SIP checks the subject content against the signed digest; fail closed if it can't. */
+        SetLastError(TRUST_E_SUBJECT_NOT_TRUSTED);
+        if (!data->pPDSip->pSip->pfVerify ||
+            !data->pPDSip->pSip->pfVerify(data->pPDSip->psSipSubjectInfo, data->pPDSip->psIndirectData))
+            err = GetLastError() ? GetLastError() : TRUST_E_SUBJECT_NOT_TRUSTED;
+    }
+    TRACE("returning %ld\n", err);
     return err;
 }
 

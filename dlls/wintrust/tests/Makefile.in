@@ -5,4 +5,6 @@ SOURCES = \
 	asn.c \
 	crypt.c \
 	register.c \
-	softpub.c
+	softpub.c \
+	testsip.c \
+	testsip.spec
