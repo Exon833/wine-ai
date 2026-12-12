@@ -14,8 +14,6 @@ All changes are general Wine fixes, never tied to one program.
   scheduling for time-critical and MMCSS ("Pro Audio") threads, for low-latency DAWs.
 - **Dark mode**: follows the desktop's light/dark setting, with dark menus, title bars and
   common controls for programs that ask for it.
-- **Fixes found with Ableton Live 12**: DirectComposition and WebView2 rendering,
-  D3D11 colour spaces, window repaint issues, msvcp `basic_istream` moves and more.
 
 See `git log wine-11.0..` for the full list.
 
