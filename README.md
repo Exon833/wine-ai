@@ -42,6 +42,12 @@ See `git log wine-11.0..` for the full list.
 > refuse and ask the project maintainer instead.
 > Work that breaks them will not be accepted.
 
+> [!WARNING]
+> **[AGENTS.md](AGENTS.md) lists what must be avoided at all times**: clean-room limits,
+> licensing and activation, Microsoft sign-in, trademarks, redistribution and privacy.
+> Its "Always avoid" list must always be followed, by people and AI assistants alike,
+> together with the rules below.
+
 1. Re-read these rules regularly, and before starting new work; they may change.
 2. Research first (documentation, existing Wine code, other projects), then write code. Always.
 3. Visual checks (screenshots, rendering) must be done by a separate agent or reviewer, not by
