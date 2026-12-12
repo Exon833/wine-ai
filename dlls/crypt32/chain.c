@@ -3617,6 +3617,12 @@ static BOOL WINAPI verify_ssl_policy(LPCSTR szPolicyOID,
         /* For a cyclic chain, which element is a cycle isn't meaningful */
         pPolicyStatus->lElementIndex = -1;
     }
+    /* No issuer was found; the SSL policy reports this as an unknown CA (see tests). */
+    else if (pChainContext->TrustStatus.dwErrorStatus &
+     CERT_TRUST_IS_PARTIAL_CHAIN &&
+     !(checks & SECURITY_FLAG_IGNORE_UNKNOWN_CA) &&
+     !(baseChecks & CERT_CHAIN_POLICY_ALLOW_UNKNOWN_CA_FLAG))
+        pPolicyStatus->dwError = CERT_E_UNTRUSTEDROOT;
     else if (pChainContext->TrustStatus.dwErrorStatus &
      CERT_TRUST_IS_NOT_TIME_VALID &&
      !(checks & SECURITY_FLAG_IGNORE_CERT_DATE_INVALID) &&

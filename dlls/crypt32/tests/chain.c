@@ -5297,6 +5297,23 @@ static void check_ssl_policy(void)
     sslPolicyPara.pwszServerName = (WCHAR *)L"www.battle.net";
     CHECK_CHAIN_POLICY_STATUS(CERT_CHAIN_POLICY_SSL, NULL,
      nullTerminatedDomainComponentPolicyCheck, &oct2010, &policyPara);
+    /* chain8 without its store has only CERT_TRUST_IS_PARTIAL_CHAIN (see
+     * chainCheckNoStore).  Windows reports such a chain as CERT_E_UNTRUSTEDROOT
+     * under the SSL policy; rustls-platform-verifier's ee_only tests rely on it:
+     * https://github.com/rustls/rustls-platform-verifier/blob/4388b5d26b9e33d1e3c51028d8ff539e2a440bdc/rustls-platform-verifier/src/tests/verification_mock/mod.rs#L252
+     */
+    {
+        PCCERT_CHAIN_CONTEXT chain = getChain(NULL, &chainCheckNoStore[1].certs, 0, FALSE, &oct2007, 0, 0);
+        CERT_CHAIN_POLICY_STATUS status = { 0 };
+
+        if (chain)
+        {
+            ok(CertVerifyCertificateChainPolicy(CERT_CHAIN_POLICY_SSL, chain, NULL, &status),
+             "CertVerifyCertificateChainPolicy failed: %08lx\n", GetLastError());
+            ok(status.dwError == CERT_E_UNTRUSTEDROOT, "got %08lx\n", status.dwError);
+            CertFreeCertificateChain(chain);
+        }
+    }
 }
 
 static void check_msroot_policy(void)
