@@ -6,7 +6,7 @@
 - Unclassified: 1690 file(s) not represented in the graph (top: .bmp 648, .rc 411, .ico 95)
 
 ## Summary
-- 443828 nodes · 1211070 edges · 10301 communities (3034 shown, 7267 thin omitted)
+- 443786 nodes · 1211015 edges · 10299 communities (3032 shown, 7267 thin omitted)
 - Extraction: 82% EXTRACTED · 18% INFERRED · 0% AMBIGUOUS · INFERRED: 223717 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
@@ -2942,7 +2942,6 @@
 - msvcp120.??0_Runtime_object@details@Concurrency@@QEAA@H@Z
 - convert_VkCooperativeMatrixFlexibleDimensionsPropertiesNV_array_win32_to_host
 - runtest
-- .claude/CLAUDE.md
 - cmnintrin
 - generated
 - withScopeTest
@@ -10159,7 +10158,6 @@
 - msvcp120_app.?write@?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAAAEAV12@PEB_W_J@Z
 - msvcp120_app.?_Xruntime_error@std@@YAXPEBD@Z
 - msvcp120_app.?xsputn@?$basic_streambuf@GU?$char_traits@G@std@@@std@@MAE_JPBG_J@Z
-- graphify-issue-draft.md
 
 ## God Nodes (most connected - your core abstractions)
 1. `BOOL` - 15701 edges
@@ -10189,11 +10187,9 @@
 - None detected.
 
 ## Hyperedges (group relationships)
-- **graphify-wine patch components** — progress_graphify_wine_patch, progress_wine_macro_blanking, progress_spec_idl_makefile_extractors, progress_graph_rebuild_results [EXTRACTED 0.95]
-- **LGPL licensing across Wine and bundled FluidSynth** — readme_gnu_lgpl_license, wine_ai_lgpl_2_1_or_later, libs_fluidsynth_copying_lgpl, claude_check_dependency_licensing [INFERRED 0.75]
-- **wine-ai fork policy (no-AI upstream, LGPL, clean-room)** — wine_ai_why_separate_fork, wine_ai_rules_for_this_fork, wine_ai_lgpl_2_1_or_later, progress_clean_room_hygiene, progress_upstream_fetch_only_remote [INFERRED 0.85]
+- **LGPL licensing across Wine and bundled FluidSynth** — readme_gnu_lgpl_license, libs_fluidsynth_copying_lgpl [INFERRED 0.75]
 
-## Communities (10301 total, 7267 thin omitted)
+## Communities (10299 total, 7267 thin omitted)
 
 ### Community 0 - "opengl32/unix_thunks.c"
 Cohesion: 0.00
@@ -18403,10 +18399,6 @@ Nodes (14): impl_from_IUIAnimationTimer(), timer_AddRef(), timer_Disable(), time
 Cohesion: 0.22
 Nodes (10): DISTINCT_close(), DISTINCT_CreateView(), DISTINCT_delete(), DISTINCT_execute(), DISTINCT_fetch_int(), distinct_free(), DISTINCT_get_column_info(), DISTINCT_get_dimensions() (+2 more)
 
-### Community 2063 - "vkd3d_shader_structure_type"
-Cohesion: 0.12
-Nodes (11): All of these rules must be strictly followed and must not be ignored., graphify, graphify knowledge graph rules, RULES FOR WORKING ON WINE, FluidSynth LicensingFAQ, Graph rebuild results (443,483 nodes), Graphify code knowledge graph tool, graphify-wine coverage patch (+3 more)
-
 ### Community 2065 - "tests/exception.c"
 Cohesion: 0.04
 Nodes (116): crypt_lmhash(), test_memcmpfunc(), test_SystemFunction001(), test_SystemFunction002(), test_SystemFunction003(), test_SystemFunction004(), test_SystemFunction005(), test_SystemFunction006() (+108 more)
@@ -18534,10 +18526,6 @@ Nodes (12): d3dcompiler_40.D3DCompile, d3dcompiler_40.D3DDisassemble, d3dcompile
 ### Community 2096 - "-setRetinaMode"
 Cohesion: 0.21
 Nodes (21): CAShapeLayer, -isEmptyShaped, WineBaseView, -acceptsFirstMouse, -preservesContentDuringLiveResize, -setRetinaMode, -setLayer, -setLayerRetinaProperties (+13 more)
-
-### Community 2097 - "IWMPControls"
-Cohesion: 0.15
-Nodes (14): AI policy and licence check, AI policy / licence (checked 2026-12-09), Clean-room hygiene, Graphify (code knowledge graph), Per-program tweaks, Repository setup (stable branch clone, remotes), Repository setup (2026-12-09), wine-ai – progress notes (+6 more)
 
 ### Community 2098 - "tagNEWCPLINFOA"
 Cohesion: 0.06
